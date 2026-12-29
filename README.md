@@ -1,24 +1,31 @@
-# Wine Manager — Rust (PC test + base mobile)
+# Wine Manager — HTML/CSS + backend Rust
 
-Application de cave à vin en Rust avec **egui** (interface immédiate, facile à porter/desktop + web/mobile via eframe).
+Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
-## Lancer la version PC
+## Lancer sur PC
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.2.0)
+2. Dézippez et double-cliquez sur `WineManager.exe`
+3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
+
+> Laisser la fenêtre console ouverte pendant l'utilisation ; fermez-la pour arrêter. Les données sont dans `wine_manager_data.json` à côté de l'exe.
+
+Ou depuis les sources :
 ```
 cargo run --release
 ```
-Ou double-cliquer : `target/release/wine-manager.exe`
 
-Les données sont sauvegardées automatiquement dans `wine_manager_data.json` (à côté de l'exe / du projet).
+## Architecture
+- `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`)
+- `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/tastings`, `/api/plan`…)
+- `src/model.rs` — modèle de données (vins, dégustations, plan de cave) inchangé
+
+Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'envelopper la page dans une WebView) — l'UI est déjà responsive.
 
 ## Fonctionnalités
-- **🏠 Ma cave** : vue d'ensemble, alertes rouges "à boire en priorité", statistiques (bouteilles, valeur, prêts / en garde), aperçu du casier, dernières dégustations.
-- **🍾 Stock & rappels** : recherche + filtre couleur, tri par urgence. Chaque vin affiche quantité × prix, fenêtre début d'apogée → à boire avant, statut calculé (À garder / Dans sa fenêtre / À boire maintenant / Hors fenêtre), emplacement. Modifier / Déguster / Supprimer.
-- **＋ Vin** : ajout/édition complète — nom, domaine, millésime, couleur, région, cépages, quantité, prix. **Estimation de conservation par presets** (À boire jeune, Léger, Moyen, Garde, Grand cru) qui pré-remplit la fenêtre, ajustable à la main. Emplacement + notes.
-- **👃 Dégustation** : note détaillée **Visuel / Nez / Bouche sur 10** (sliders + chips aide-mémoire), arômes en saisie guidée (Cerise, Framboise, Violet, Vanille...), commentaire, accord mets & vins. **Note globale pondérée** Visuel 20% + Nez 35% + Bouche 45%, étoiles, historique horodaté.
-- **🗺️ Plan de cave personnalisable** : grille redimensionnable (1–12 lignes × 1–12 colonnes) avec noms automatiques A1, A2... ou libres, nom de la cave modifiable. Cliquez une case pour y ranger le vin sélectionné (mise à jour auto de l'emplacement du vin et de la case), cliquez à nouveau pour libérer. Liste "Vin → emplacement".
+- **🏠 Ma cave** : alertes « à boire en priorité », statistiques, aperçu du casier, dernières dégustations
+- **🍾 Stock & rappels** : recherche/filtre couleur, tri par urgence, fenêtre de conservation (début d'apogée → à boire avant), +/- de stock, « j'ai bu une bouteille »
+- **👃 Dégustation** : notes Visuel / Nez / Bouche sur 10 (sliders + chips d'arômes), note globale pondérée 20/35/45, étoiles, historique
+- **🗺️ Plan de cave** : grille personnalisable jusqu'à 12×12, clic pour ranger/libérer un vin
+- **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel
 
-## Vers le mobile
-Le code est en egui pur : pour viser Android/iOS, réutiliser `src/model.rs` (sérialisation JSON inchangée) et brancher l'UI sur eframe mobile / ou porter vers Dioxus/Bevy UI. Les rappels actuels sont les alertes d'ouverture de l'app (bandeau rouge + tri urgence) ; des notifications système exigeraient l'intégration plateforme.
-
-## Données d'exemple
-Au premier lancement, 5 vins d'exemple (dont un en fin de fenêtre pour tester les rappels) et un plan 4×6 sont créés.
+Au premier lancement, 5 vins d'exemple et un plan 4×6 sont créés.

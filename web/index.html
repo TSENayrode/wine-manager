@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wine Manager — Votre cave</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍷</text></svg>">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-icon">🍷</div>
+      <div>
+        <div class="brand-title">Wine Manager</div>
+        <div class="brand-sub">Votre cave, en toute simplicité</div>
+      </div>
+    </div>
+    <div class="side-stats">
+      <div class="side-stat"><span id="statBottles">0</span><small>bouteilles</small></div>
+      <div class="side-stat"><span id="statValue">0 €</span><small>de cave</small></div>
+      <div class="side-stat alert" id="statUrgentBox"><span id="statUrgent">0</span><small>à boire vite</small></div>
+    </div>
+    <nav class="nav" id="mainNav">
+      <button data-tab="home" class="nav-btn active"><span class="nav-icon">🏠</span> Ma cave</button>
+      <button data-tab="stock" class="nav-btn"><span class="nav-icon">🍾</span> Stock <span class="nav-badge" id="stockBadge" hidden>0</span></button>
+      <button data-tab="tasting" class="nav-btn"><span class="nav-icon">👃</span> Déguster</button>
+      <button data-tab="plan" class="nav-btn"><span class="nav-icon">🗺️</span> Plan de cave</button>
+      <button data-tab="add" class="nav-btn"><span class="nav-icon">＋</span> Ajouter un vin</button>
+    </nav>
+    <div class="side-tip">
+      <strong>💡 Astuce</strong>
+      <p>Le badge rouge = vins à boire en priorité. Tout est sauvegardé automatiquement.</p>
+    </div>
+    <div class="side-foot">Wine Manager v0.2 • HTML/CSS + Rust</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="menu-btn" id="menuBtn" aria-label="Menu">☰</button>
+      <div class="page-head">
+        <h1 id="pageTitle">Ma cave</h1>
+        <p id="pageSub">Vue d’ensemble, alertes et dernières dégustations</p>
+      </div>
+      <button class="btn btn-gold" data-goto="add">＋ Ajouter un vin</button>
+    </header>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <!-- HOME -->
+    <section id="tab-home" class="tab active">
+      <div class="hero">
+        <div>
+          <h2>Bonsoir 🍷</h2>
+          <p>Ce qui est prêt à boire, ce qui attend sagement, et ce qu’il faut ouvrir en priorité.</p>
+        </div>
+        <div class="hero-actions">
+          <button class="btn btn-primary" data-goto="add">＋ Nouveau vin</button>
+          <button class="btn btn-ghost" data-goto="plan">🗺️ Voir ma cave</button>
+        </div>
+      </div>
+
+      <div id="urgentBox"></div>
+
+      <div class="stats-grid" id="statsGrid"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>🧺 Votre cave en un coup d’œil</h3>
+          <button class="btn btn-sm btn-ghost" data-goto="plan">Plan complet →</button>
+        </div>
+        <p class="hint">Cliquez sur une case pour retrouver le vin dans le plan.</p>
+        <div id="homePlan" class="plan-grid-mini"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>⭐ Dernières dégustations</h3><button class="btn btn-sm btn-ghost" data-goto="tasting">Noter un vin</button></div>
+        <div id="homeTastings"></div>
+      </div>
+    </section>
+
+    <!-- STOCK -->
+    <section id="tab-stock" class="tab">
+      <div class="card toolbar">
+        <div class="search-row">
+          <span class="search-icon">🔎</span>
+          <input id="searchInput" type="search" placeholder="Rechercher un vin, une région, un cépage…">
+        </div>
+        <label class="field inline"><span>Couleur</span>
+          <select id="colorFilter">
+            <option value="Tous">Toutes</option><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="sortUrgent" checked> Urgents d’abord</label>
+        <span class="muted" id="stockCount"></span>
+      </div>
+      <p class="hint">Tri par urgence : hors fenêtre en premier, puis fin de fenêtre proche, puis garde.</p>
+      <div id="stockList" class="wine-list"></div>
+    </section>
+
+    <!-- TASTING -->
+    <section id="tab-tasting" class="tab">
+      <div class="card">
+        <label class="field"><span>Vin dégusté</span><select id="tastingWine"></select></label>
+        <div class="actions-row">
+          <button class="btn btn-ghost" id="resetTastingBtn" type="button">↺ Nouvelle fiche</button>
+        </div>
+      </div>
+
+      <div class="card step-card">
+        <div class="step-head"><span class="step-ico">👁️</span><h3>Visuel</h3><b class="step-score" id="scoreVisualLabel">7.0 / 10</b></div>
+        <input type="range" min="0" max="10" step="0.5" value="7" id="tVisual" class="slider visual">
+        <div class="chips" data-target="tVisualNotes"><button type="button">Clair</button><button type="button">Trouble</button><button type="button">Robe intense</button><button type="button">Bulles fines</button><button type="button">Limpide</button></div>
+        <textarea id="tVisualNotes" rows="2" placeholder="Ex. robe grenat, reflets tuilés…"></textarea>
+      </div>
+
+      <div class="card step-card">
+        <div class="step-head"><span class="step-ico">👃</span><h3>Nez</h3><b class="step-score" id="scoreNoseLabel">7.0 / 10</b></div>
+        <input type="range" min="0" max="10" step="0.5" value="7" id="tNose" class="slider nose">
+        <div class="chips" data-target="tNoseNotes"><button type="button">Fruits rouges</button><button type="button">Fleurs</button><button type="button">Épices</button><button type="button">Boisé</button><button type="button">Minéral</button></div>
+        <textarea id="tNoseNotes" rows="2" placeholder="Ex. premier nez de cerise noire, ouverture sur la violette…"></textarea>
+        <label class="field"><span>Arômes détectés <small>(séparés par des virgules)</small></span><input id="tAromas" type="text" placeholder="Cerise, framboise, vanille…"></label>
+        <div class="chips" data-target="tAromas"><button type="button">Cerise</button><button type="button">Framboise</button><button type="button">Cassis</button><button type="button">Violet</button><button type="button">Rose</button><button type="button">Vanille</button><button type="button">Café</button><button type="button">Tabac</button><button type="button">Cuir</button><button type="button">Miel</button><button type="button">Agrumes</button><button type="button">Pêche</button><button type="button">Minéral</button><button type="button">Herbes</button></div>
+      </div>
+
+      <div class="card step-card">
+        <div class="step-head"><span class="step-ico">👅</span><h3>Bouche</h3><b class="step-score" id="scorePalateLabel">7.0 / 10</b></div>
+        <input type="range" min="0" max="10" step="0.5" value="7" id="tPalate" class="slider palate">
+        <div class="chips" data-target="tPalateNotes"><button type="button">Équilibré</button><button type="button">Tanins fondus</button><button type="button">Acidité vive</button><button type="button">Long en bouche</button><button type="button">Rondeur</button></div>
+        <textarea id="tPalateNotes" rows="2" placeholder="Ex. attaque soyeuse, finale longue sur les épices douces…"></textarea>
+      </div>
+
+      <div class="card">
+        <label class="field"><span>Commentaire</span><textarea id="tComment" rows="3" placeholder="Votre impression générale…"></textarea></label>
+        <label class="field"><span>🍽️ Accord mets & vins</span><input id="tPairing" type="text" placeholder="Ex. agneau rôti, fromages affinés…"></label>
+      </div>
+
+      <div class="overall-card">
+        <div>
+          <div class="overall-label">Note globale</div>
+          <div class="overall-score"><span id="overallScore">7.0</span><small> / 10</small></div>
+          <div class="stars" id="overallStars">★★★☆☆</div>
+          <div class="overall-detail">Visuel 20% • Nez 35% • Bouche 45%</div>
+        </div>
+        <button class="btn btn-gold big" id="saveTastingBtn" type="button">💾 Enregistrer la dégustation</button>
+      </div>
+
+      <div class="card">
+        <h3>Historique</h3>
+        <div id="tastingHistory"></div>
+      </div>
+    </section>
+
+    <!-- PLAN -->
+    <section id="tab-plan" class="tab">
+      <div class="card">
+        <label class="field"><span>Nom de la cave / du casier</span><input id="planName" type="text"></label>
+        <div class="grid-2">
+          <label class="field"><span>Lignes</span><input id="planRows" type="number" min="1" max="12"></label>
+          <label class="field"><span>Colonnes</span><input id="planCols" type="number" min="1" max="12"></label>
+        </div>
+        <div class="actions-row">
+          <button class="btn btn-primary" id="resizePlanBtn" type="button">Redimensionner</button>
+          <button class="btn btn-ghost" id="resetNamesBtn" type="button">Réinitialiser les noms</button>
+          <button class="btn btn-gold" id="savePlanBtn" type="button">💾 Sauvegarder</button>
+        </div>
+        <p class="hint">Astuce : 4×6 = casier classique, 6×8 = grande cave, 3×4 = petit rangement. Cliquez une case pour y placer le vin sélectionné, re-cliquez pour la libérer.</p>
+        <label class="field"><span>Vin à placer</span><select id="planWine"></select></label>
+      </div>
+      <div class="card"><div id="planGrid" class="plan-grid"></div></div>
+      <div class="card"><h3>Vin → emplacement</h3><div id="planLegend"></div></div>
+    </section>
+
+    <!-- ADD -->
+    <section id="tab-add" class="tab">
+      <form id="wineForm" class="card form-card">
+        <input type="hidden" id="fId">
+        <h3 id="formTitle">🍷 Nouveau vin</h3>
+        <div class="grid-2">
+          <label class="field"><span>Nom du vin *</span><input id="fName" required placeholder="Ex. Château Margaux"></label>
+          <label class="field"><span>Producteur / domaine</span><input id="fProducer" placeholder="Ex. Domaine X"></label>
+        </div>
+        <div class="grid-3">
+          <label class="field"><span>Millésime</span><input id="fVintage" type="number" value="2021"></label>
+          <label class="field"><span>Couleur</span><select id="fColor"><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option></select></label>
+          <label class="field"><span>Région</span><input id="fRegion" placeholder="Ex. Loire, Bordeaux…"></label>
+        </div>
+        <label class="field"><span>Cépages</span><input id="fGrape" placeholder="Ex. Pinot Noir, Chardonnay"></label>
+
+        <h4>Stock & prix</h4>
+        <div class="grid-2">
+          <label class="field"><span>Quantité (bouteilles)</span><input id="fQty" type="number" min="0" value="1"></label>
+          <label class="field"><span>Prix / bouteille (€)</span><input id="fPrice" type="number" min="0" step="0.5" value="25"></label>
+        </div>
+
+        <h4>Conservation — estimation</h4>
+        <label class="field"><span>Profil de garde</span>
+          <select id="fPreset">
+            <option value="jeune">À boire jeune (0–2 ans)</option>
+            <option value="leger" selected>Léger (à boire jeune)</option>
+            <option value="moyen">Moyen (3–6 ans)</option>
+            <option value="garde">Garde (8–12 ans)</option>
+            <option value="cru">Grand cru (15–25 ans)</option>
+            <option value="custom">Personnalisé</option>
+          </select>
+        </label>
+        <div class="grid-2">
+          <label class="field"><span>Début d’apogée</span><input id="fApogee" type="number"></label>
+          <label class="field"><span>À boire avant fin</span><input id="fUntil" type="number"></label>
+        </div>
+        <p class="hint" id="statusPreview"></p>
+
+        <h4>Rangement</h4>
+        <label class="field"><span>Emplacement (ex. A1, Casier B2)</span><input id="fLocation" placeholder="A1"></label>
+        <p class="hint">Vous pourrez aussi cliquer sur une case du plan pour y placer ce vin.</p>
+        <label class="field"><span>Notes</span><textarea id="fNotes" rows="3" placeholder="Température de service, occasion prévue…"></textarea></label>
+        <div class="actions-row">
+          <button class="btn btn-primary big" type="submit">💾 Enregistrer</button>
+          <button class="btn btn-ghost" type="button" id="cancelEditBtn">Annuler / nouveau</button>
+        </div>
+      </form>
+    </section>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
