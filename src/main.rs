@@ -1,7 +1,9 @@
 
 mod model;
+mod ui;
+use ui::*;
 use model::*;
-use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, RichText, Vec2};
 
 #[derive(Clone, PartialEq)]
 enum Tab { Cave, Stock, Tasting, Plan, AddWine }
@@ -26,15 +28,7 @@ struct WineManagerApp {
     msg: String,
 }
 
-const BORDEAUX: Color32 = Color32::from_rgb(92, 18, 38);
-const GOLD: Color32 = Color32::from_rgb(176, 141, 69);
-const CREAM: Color32 = Color32::from_rgb(250, 246, 238);
-const WHITE_W: Color32 = Color32::from_rgb(245, 222, 158);
-const ROSE_W: Color32 = Color32::from_rgb(242, 168, 175);
 
-fn wine_color(c: &str) -> Color32 {
-    match c { "Blanc" => WHITE_W, "Rosé" => ROSE_W, "Pétillant" => Color32::from_rgb(245,235,180), _ => Color32::from_rgb(140, 30, 55) }
-}
 
 impl Default for WineManagerApp {
     fn default() -> Self {
@@ -88,36 +82,81 @@ impl WineManagerApp {
 
 impl eframe::App for WineManagerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // ---------- TOP BAR ----------
-        egui::TopBottomPanel::top("top").frame(egui::Frame::none().fill(BORDEAUX)).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("🍷").size(28.0));
+        // ---------- SIDEBAR ----------
+        egui::SidePanel::left("sidebar")
+            .resizable(false)
+            .default_width(215.0)
+            .frame(egui::Frame::none().fill(BORDEAUX).inner_margin(egui::Margin::same(14.0)))
+            .show(ctx, |ui| {
                 ui.vertical(|ui| {
+                    ui.label(RichText::new("🍷").size(34.0));
                     ui.label(RichText::new("Wine Manager").size(22.0).strong().color(Color32::WHITE));
-                    ui.label(RichText::new("Votre cave • conservation • dégustation").size(11.0).color(Color32::from_gray(210)));
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(RichText::new("＋ Ajouter un vin").color(Color32::WHITE)).clicked() {
-                        self.reset_wine_form(); self.tab = Tab::AddWine;
-                    }
+                    ui.label(RichText::new("Votre cave, en toute simplicité").size(11.5).color(Color32::from_gray(205)));
+                    ui.add_space(10.0);
+
                     let total_bottles: i32 = self.data.wines.iter().map(|w| w.quantity).sum();
                     let total_val: f64 = self.data.wines.iter().map(|w| w.total_value()).sum();
-                    ui.label(RichText::new(format!("🧴 {} bouteilles  •  💶 {:.0} €", total_bottles, total_val)).color(Color32::WHITE).size(13.0));
+                    egui::Frame::none().fill(BORDEAUX_LIGHT).rounding(10.0).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(format!("🧴 {} bouteilles", total_bottles)).color(Color32::WHITE).size(15.0).strong());
+                            ui.label(RichText::new(format!("💶 {:.0} € de cave", total_val)).color(Color32::from_rgb(240,220,170)).size(13.0));
+                        });
+                    });
+                    ui.add_space(12.0);
+
+                    let yr = current_year();
+                    let urgent_count = self.data.wines.iter().filter(|w| yr > w.drink_until || (yr >= w.apogee_start && w.drink_until - yr <= 1)).count();
+                    let stock_label = format!("Stock{}", if urgent_count > 0 { format!("  ⚠ {}", urgent_count) } else { String::new() });
+                    let nav: Vec<(Tab, &str, &str)> = vec![
+                        (Tab::Cave, "🏠", "Ma cave"),
+                        (Tab::Stock, "🍾", &stock_label),
+                        (Tab::Tasting, "👃", "Déguster"),
+                        (Tab::Plan, "🗺️", "Plan de cave"),
+                        (Tab::AddWine, "＋", "Ajouter un vin"),
+                    ];
+                    for (t, icon, label) in nav {
+                        let selected = self.tab == t;
+                        let bg = if selected { GOLD } else { BORDEAUX_LIGHT };
+                        let btn = egui::Button::new(RichText::new(format!("{}  {}", icon, label)).size(16.0).strong().color(Color32::WHITE))
+                            .fill(bg).rounding(11.0).min_size(Vec2::new(180.0, 46.0));
+                        if ui.add(btn).clicked() {
+                            if t == Tab::AddWine && self.editing_id.is_none() { self.reset_wine_form(); }
+                            self.tab = t;
+                        }
+                        ui.add_space(4.0);
+                    }
+
+                    ui.add_space(10.0);
+                    ui.separator();
+                    ui.label(RichText::new("💡 Astuces").size(13.0).strong().color(Color32::from_rgb(240,220,170)));
+                    ui.label(RichText::new("• Le badge ⚠ = vins à boire vite\n• Tout est sauvegardé automatiquement").size(11.5).color(Color32::from_gray(210)));
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                        ui.label(RichText::new("Wine Manager v0.1.0").size(11.0).color(Color32::from_gray(170)));
+                    });
                 });
             });
+
+        // ---------- HEADER (page title) ----------
+        egui::TopBottomPanel::top("header").frame(egui::Frame::none().fill(Color32::WHITE).inner_margin(egui::Margin::symmetric(16.0, 10.0))).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                let tabs = [(Tab::Cave, "🏠 Ma cave"), (Tab::Stock, "🍾 Stock & rappels"), (Tab::Tasting, "👃 Dégustation"), (Tab::Plan, "🗺️ Plan de cave"), (Tab::AddWine, "＋ Vin")];
-                for (t, label) in tabs {
-                    let selected = self.tab == t;
-                    let btn = egui::Button::new(RichText::new(label).color(if selected { Color32::WHITE } else { Color32::from_gray(220) }))
-                        .fill(if selected { GOLD } else { Color32::from_rgb(120, 28, 52) }).stroke(Stroke::NONE);
-                    if ui.add(btn).clicked() { self.tab = t; }
-                }
+                let (title, sub) = match self.tab {
+                    Tab::Cave => ("Ma cave", "Vue d'ensemble, alertes et dernières dégustations"),
+                    Tab::Stock => ("Stock & rappels", "Ce que vous avez, ce qui attend, ce qu'il faut boire vite"),
+                    Tab::Tasting => ("Dégustation", "Notez visuel, nez et bouche — arômes et accord mets"),
+                    Tab::Plan => ("Plan de cave", "Retrouvez chaque vin dans votre casier"),
+                    Tab::AddWine => (if self.editing_id.is_some() { "Modifier un vin" } else { "Ajouter un vin" }, "Fiche complète + estimation de garde"),
+                };
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(title).size(24.0).strong().color(BORDEAUX));
+                    ui.label(RichText::new(sub).size(13.0).color(Color32::from_gray(110)));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(gold_btn("＋ Ajouter un vin")).clicked() { self.reset_wine_form(); self.tab = Tab::AddWine; }
+                });
             });
-            ui.add_space(4.0);
         });
 
-        egui::CentralPanel::default().frame(egui::Frame::none().fill(CREAM)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::none().fill(CREAM).inner_margin(egui::Margin::same(16.0))).show(ctx, |ui| {
             match self.tab {
                 Tab::Cave => self.ui_cave(ui),
                 Tab::Stock => self.ui_stock(ui),
@@ -126,9 +165,12 @@ impl eframe::App for WineManagerApp {
                 Tab::AddWine => self.ui_add_wine(ui),
             }
             if !self.msg.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("✓ {}", self.msg)).color(egui::Color32::from_rgb(30,110,60)).strong());
-                    if ui.small_button("Fermer").clicked() { self.msg.clear(); }
+                let msg = self.msg.clone();
+                egui::Frame::none().fill(Color32::from_rgb(232, 245, 233)).rounding(10.0).inner_margin(egui::Margin::same(10.0)).stroke(egui::Stroke::new(1.0, Color32::from_rgb(140, 200, 150))).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("✓ {}", msg)).color(egui::Color32::from_rgb(30,110,60)).strong().size(15.0));
+                        if ui.small_button("Fermer").clicked() { self.msg.clear(); }
+                    });
                 });
             }
         });
@@ -138,99 +180,136 @@ impl eframe::App for WineManagerApp {
 impl WineManagerApp {
     fn ui_cave(&mut self, ui: &mut egui::Ui) {
         let yr = current_year();
-        ui.heading(RichText::new(format!("Bonsoir 🍷 — {}", yr)).color(BORDEAUX));
-        ui.label("Vue d’ensemble : ce qui est prêt, ce qui attend, et ce qu’il faut boire en priorité.");
-        ui.add_space(6.0);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Bonsoir 🍷").size(20.0).color(BORDEAUX));
+                ui.label(RichText::new(format!("— {}", yr)).size(20.0).color(Color32::from_gray(120)));
+            });
+            crate::ui::hint(ui, "Ce qui est prêt à boire, ce qui attend sagement, et ce qu’il faut ouvrir en priorité.");
+            ui.add_space(8.0);
 
-        // alerts
-        let urgent: Vec<Wine> = self.data.wines.iter().filter(|w| yr > w.drink_until || (yr >= w.apogee_start && w.drink_until - yr <= 1)).cloned().collect();
-        let ready: Vec<Wine> = self.data.wines.iter().filter(|w| yr >= w.apogee_start && yr <= w.drink_until && w.drink_until - yr > 1).cloned().collect();
-        let waiting: Vec<Wine> = self.data.wines.iter().filter(|w| yr < w.apogee_start).cloned().collect();
+            let urgent: Vec<Wine> = self.data.wines.iter().filter(|w| yr > w.drink_until || (yr >= w.apogee_start && w.drink_until - yr <= 1)).cloned().collect();
+            let ready_cnt = self.data.wines.iter().filter(|w| yr >= w.apogee_start && yr <= w.drink_until && w.drink_until - yr > 1).count();
+            let waiting_cnt = self.data.wines.iter().filter(|w| yr < w.apogee_start).count();
 
-        egui::Frame::none().fill(Color32::WHITE).rounding(8.0).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
-            ui.label(RichText::new("🚨 Rappels — à boire avant qu’il ne soit trop tard").strong().color(BORDEAUX).size(16.0));
-            if urgent.is_empty() {
-                ui.label("✅ Aucune urgence : tous vos vins sont encore dans les temps.");
+            // Alertes en premier (si urgency)
+            if !urgent.is_empty() {
+                crate::ui::alert_card().show(ui, |ui| {
+                    ui.label(RichText::new("🚨 À boire en priorité").strong().size(17.0).color(Color32::from_rgb(170,30,30)));
+                    crate::ui::hint(ui, "Ces vins sortent de leur fenêtre idéale — ouvrez-les avant qu’ils ne soient trop tard.");
+                    ui.add_space(4.0);
+                    for w in &urgent {
+                        ui.horizontal(|ui| {
+                            crate::ui::bottle(ui, &w.color, w.vintage, 54.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(format!("{} {}", w.name, w.vintage)).strong().size(15.0));
+                                ui.label(RichText::new(format!("📍 {} • {} bouteille(s) • fenêtre {} → {}", w.location, w.quantity, w.apogee_start, w.drink_until)).size(12.5).color(Color32::from_gray(90)));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.add(crate::ui::primary_btn("👃 Noter")).clicked() {
+                                    if let Some(i) = self.data.wines.iter().position(|x| x.id == w.id) { self.t_wine_idx = i; }
+                                    self.taste_reset(); self.tab = Tab::Tasting;
+                                }
+                            });
+                        });
+                        ui.separator();
+                    }
+                });
+                ui.add_space(8.0);
             } else {
-                for w in &urgent {
+                crate::ui::card().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("🍷 {} {} — {} bouteille(s), emplacement {}", w.name, w.vintage, w.quantity, w.location)).size(14.0));
-                        ui.label(RichText::new(format!("(fenêtre {}–{})", w.apogee_start, w.drink_until)).color(Color32::RED));
-                        if ui.small_button("Noter").clicked() {
-                            if let Some(i) = self.data.wines.iter().position(|x| x.id == w.id) { self.t_wine_idx = i; }
-                            self.taste_reset(); self.tab = Tab::Tasting;
-                        }
-                    });
-                }
-            }
-        });
-        ui.add_space(8.0);
-
-        // stats cards
-        ui.horizontal(|ui| {
-            for (label, val, col) in [
-                ("Bouteilles en cave", self.data.wines.iter().map(|w| w.quantity).sum::<i32>().to_string(), BORDEAUX),
-                ("Dans leur fenêtre", ready.len().to_string(), egui::Color32::from_rgb(30,110,60)),
-                ("En attente (garde)", waiting.len().to_string(), GOLD),
-                ("Dégustations notées", self.data.tastings.len().to_string(), egui::Color32::from_rgb(90,70,180)),
-                ("Valeur estimée", format!("{:.0} €", self.data.wines.iter().map(|w| w.total_value()).sum::<f64>()), BORDEAUX),
-            ] {
-                egui::Frame::none().fill(Color32::WHITE).rounding(8.0).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(val).size(22.0).strong().color(col));
-                        ui.label(label);
+                        ui.label(RichText::new("✅ Aucune urgence").strong().size(16.0).color(egui::Color32::from_rgb(30,110,60)));
+                        ui.label(RichText::new("Tous vos vins sont encore dans les temps.").size(13.0));
                     });
                 });
+                ui.add_space(8.0);
             }
-        });
-        ui.add_space(8.0);
 
-        // shelves preview
-        ui.label(RichText::new("🧺 Aperçu rapide de la cave").strong().size(16.0));
-        ui.label("Cliquez sur une case pour la retrouver dans le plan complet.");
-        let plan = self.data.plan.plan.clone();
-        let wines_map: Vec<(u64,String)> = self.data.wines.iter().map(|w| (w.id, format!("{} {}", w.name, w.vintage))).collect();
-        egui::Grid::new("cave_preview").show(ui, |ui| {
-            for cell in &plan.cells {
-                if cell.col == 0 && cell.row > 0 { ui.end_row(); }
-                // simplified: we iterate row-major; end_row logic handled by cols
-                let name_opt = cell.wine_id.and_then(|id| wines_map.iter().find(|(i,_)| *i==id).map(|(_,n)| n.clone()));
-                let (bg, txt) = if let Some(n) = &name_opt {
-                    let w = self.data.wines.iter().find(|w| Some(w.id)==cell.wine_id);
-                    let c = w.map(|w| wine_color(&w.color)).unwrap_or(BORDEAUX);
-                    (c, format!("{}
-{}", cell.label, n))
-                } else { (Color32::from_rgb(232,225,210), format!("{}
-·", cell.label)) };
-                let text_col = if name_opt.is_some() && cell.wine_id.is_some() {
-                    match self.data.wines.iter().find(|w| Some(w.id)==cell.wine_id).map(|w| w.color.as_str()) { Some("Blanc")|Some("Rosé") => Color32::BLACK, _ => Color32::WHITE }
-                } else { Color32::from_gray(120) };
-                let btn = egui::Button::new(RichText::new(txt).size(10.0).color(text_col)).fill(bg).min_size(Vec2::new(95.0, 42.0));
-                if ui.add(btn).clicked() { self.tab = Tab::Plan; }
-                if cell.col == plan.cols - 1 { ui.end_row(); }
-            }
-        });
-
-        // recent tastings
-        if !self.data.tastings.is_empty() {
-            ui.add_space(8.0);
-            ui.label(RichText::new("⭐ Dernières dégustations").strong().size(16.0));
-            let mut ts: Vec<Tasting> = self.data.tastings.clone();
-            ts.reverse();
-            for t in ts.iter().take(4) {
-                egui::Frame::none().fill(Color32::WHITE).rounding(6.0).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("{:.1}/10", t.overall())).strong().size(18.0).color(BORDEAUX));
+            // Stats en grandes cartes
+            let total_bottles: i32 = self.data.wines.iter().map(|w| w.quantity).sum();
+            let total_val: f64 = self.data.wines.iter().map(|w| w.total_value()).sum();
+            ui.horizontal(|ui| {
+                for (icon, val, label, col) in [
+                    ("🧴", total_bottles.to_string(), "bouteilles en cave", BORDEAUX),
+                    ("✅", ready_cnt.to_string(), "prêts à boire", egui::Color32::from_rgb(30,110,60)),
+                    ("⏳", waiting_cnt.to_string(), "en garde (à attendre)", GOLD),
+                    ("⭐", self.data.tastings.len().to_string(), "dégustations notées", egui::Color32::from_rgb(90,70,180)),
+                    ("💶", format!("{:.0} €", total_val), "valeur estimée", BORDEAUX),
+                ] {
+                    crate::ui::card().show(ui, |ui| {
                         ui.vertical(|ui| {
-                            ui.label(RichText::new(format!("{} — le {}", t.wine_name, t.date)).strong());
-                            ui.label(format!("Visuel {:.0} • Nez {:.0} • Bouche {:.0}", t.visual, t.nose, t.palate));
-                            if !t.comment.is_empty() { ui.label(RichText::new(&t.comment)); }
+                            ui.label(RichText::new(icon).size(18.0));
+                            ui.label(RichText::new(val).size(24.0).strong().color(col));
+                            ui.label(RichText::new(label).size(12.0).color(Color32::from_gray(110)));
+                        });
+                    });
+                }
+            });
+            ui.add_space(10.0);
+
+            // Aperçu cave
+            crate::ui::section_title(ui, "🧺 Votre cave en un coup d’œil");
+            crate::ui::hint(ui, "Cliquez sur une case pour ouvrir le plan complet et retrouver le vin.");
+            ui.add_space(4.0);
+            let plan = self.data.plan.plan.clone();
+            let wines_map: Vec<(u64,String)> = self.data.wines.iter().map(|w| (w.id, format!("{} {}", w.name, w.vintage))).collect();
+            egui::Grid::new("cave_preview").spacing(Vec2::new(6.0,6.0)).show(ui, |ui| {
+                for cell in &plan.cells {
+                    let name_opt = cell.wine_id.and_then(|id| wines_map.iter().find(|(i,_)| *i==id).map(|(_,n)| n.clone()));
+                    let wcol = self.data.wines.iter().find(|w| Some(w.id)==cell.wine_id).map(|w| w.color.clone());
+                    let (bg, txt_col) = match &wcol {
+                        Some(cn) => (wine_color(cn), text_on(wine_color(cn), cn)),
+                        None => (Color32::from_rgb(238,231,214), Color32::from_gray(130)),
+                    };
+                    let txt = if let Some(n) = &name_opt { format!("{}\n{}", cell.label, n) } else { format!("{}\n· libre", cell.label) };
+                    let btn = egui::Button::new(RichText::new(txt).size(11.0).strong().color(txt_col)).fill(bg).rounding(10.0).min_size(Vec2::new(108.0, 48.0));
+                    if ui.add(btn).clicked() { self.tab = Tab::Plan; }
+                    if cell.col == plan.cols - 1 { ui.end_row(); }
+                }
+            });
+            ui.add_space(6.0);
+            if ui.add(crate::ui::secondary_btn("🗺️ Ouvrir le plan complet")).clicked() { self.tab = Tab::Plan; }
+            ui.add_space(10.0);
+
+            // Dernières dégustations
+            if !self.data.tastings.is_empty() {
+                crate::ui::section_title(ui, "⭐ Dernières dégustations");
+                let mut ts: Vec<Tasting> = self.data.tastings.clone();
+                ts.reverse();
+                for t in ts.iter().take(4) {
+                    crate::ui::card().show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            egui::Frame::none().fill(BORDEAUX).rounding(10.0).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
+                                ui.vertical_centered(|ui| {
+                                    ui.label(RichText::new(format!("{:.1}", t.overall())).size(20.0).strong().color(Color32::WHITE));
+                                    ui.label(RichText::new("/10").size(11.0).color(Color32::from_gray(220)));
+                                });
+                            });
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(format!("{} — le {}", t.wine_name, t.date)).strong().size(15.0));
+                                ui.label(RichText::new(format!("👁️ Visuel {:.0}  •  👃 Nez {:.0}  •  👅 Bouche {:.0}", t.visual, t.nose, t.palate)).size(13.0));
+                                if !t.comment.is_empty() { ui.label(RichText::new(&t.comment).italics().size(12.5)); }
+                            });
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+            } else {
+                crate::ui::card().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("👃").size(24.0));
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new("Aucune dégustation pour le moment").strong());
+                            crate::ui::hint(ui, "Ouvrez une bouteille, puis notez visuel, nez et bouche dans l’onglet Déguster.");
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add(crate::ui::primary_btn("👃 Déguster")).clicked() { self.tab = Tab::Tasting; }
                         });
                     });
                 });
             }
-        }
-        if ui.button("Voir le plan complet 🗺️").clicked() { self.tab = Tab::Plan; }
+        });
     }
 
     fn taste_reset(&mut self) {
@@ -240,88 +319,114 @@ impl WineManagerApp {
     }
 
     fn ui_stock(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("🍾 Stock").size(20.0).strong().color(BORDEAUX));
-            ui.text_edit_singleline(&mut self.search);
-            ui.label("Couleur :");
-            egui::ComboBox::from_id_salt("color_filter").selected_text(self.color_filter.clone()).show_ui(ui, |ui| {
-                for c in ["Tous","Rouge","Blanc","Rosé","Pétillant"] { ui.selectable_value(&mut self.color_filter, c.to_string(), c); }
+        // Barre de recherche claire
+        crate::ui::card().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("🔎").size(18.0));
+                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Rechercher un vin, une région, un cépage…").desired_width(260.0));
+                ui.label(RichText::new("Couleur :").strong());
+                egui::ComboBox::from_id_salt("color_filter").selected_text(self.color_filter.clone()).show_ui(ui, |ui| {
+                    for c in ["Tous","Rouge","Blanc","Rosé","Pétillant"] { ui.selectable_value(&mut self.color_filter, c.to_string(), c); }
+                });
+                ui.checkbox(&mut self.sort_urgent, "Urgents d’abord");
+                ui.label(RichText::new(format!("{} vin(s)", self.filtered_wines().len())).color(Color32::GRAY));
             });
-            ui.checkbox(&mut self.sort_urgent, "Urgents d’abord");
-            if ui.button("＋ Ajouter").clicked() { self.reset_wine_form(); self.tab = Tab::AddWine; }
+            crate::ui::hint(ui, "Tri par urgence : hors fenêtre en premier, puis fin de fenêtre proche, puis garde.");
         });
-        ui.label("Tri par urgence : hors fenêtre en premier, puis fin de fenêtre, puis attente.");
-        ui.add_space(4.0);
+        ui.add_space(8.0);
 
         let filtered: Vec<u64> = self.filtered_wines().iter().map(|w| w.id).collect();
         let yr = current_year();
         let mut to_edit: Option<u64> = None;
         let mut to_delete: Option<u64> = None;
         let mut to_taste: Option<usize> = None;
+        let mut delta: Option<(u64, i32)> = None;
+        let mut drink_one: Option<u64> = None;
 
-        for id in &filtered {
-            let w = match self.data.wines.iter().find(|w| w.id == *id) { Some(w) => w.clone(), None => continue };
-            let (status, _) = w.status(yr);
-            let urgent = yr > w.drink_until || (yr >= w.apogee_start && w.drink_until - yr <= 1);
-            egui::Frame::none().fill(if urgent { Color32::from_rgb(253,232,232) } else { Color32::WHITE }).rounding(8.0).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    // bottle icon colored
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(28.0, 64.0), Sense::hover());
-                    let painter = ui.painter().clone();
-                    let c = wine_color(&w.color);
-                    let r = rect.shrink(2.0);
-                    painter.rect_filled(egui::Rect::from_min_max(egui::pos2(r.center().x-4.0, r.top()), egui::pos2(r.center().x+4.0, r.top()+14.0)), 2.0, c);
-                    painter.rect_filled(egui::Rect::from_min_max(egui::pos2(r.center().x-9.0, r.top()+12.0), egui::pos2(r.center().x+9.0, r.bottom())), 6.0, c);
-                    painter.text(egui::pos2(r.center().x, r.center().y+10.0), egui::Align2::CENTER_CENTER, format!("{}", w.vintage), FontId::proportional(9.0), Color32::WHITE);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for id in &filtered {
+                let w = match self.data.wines.iter().find(|w| w.id == *id) { Some(w) => w.clone(), None => continue };
+                let (status, _) = w.status(yr);
+                let urgent = yr > w.drink_until || (yr >= w.apogee_start && w.drink_until - yr <= 1);
+                let frame = if urgent { crate::ui::alert_card() } else { crate::ui::card() };
+                frame.show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        crate::ui::bottle(ui, &w.color, w.vintage, 76.0);
+                        ui.add_space(6.0);
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(format!("{} {}", w.name, w.vintage)).strong().size(18.0).color(BORDEAUX));
+                                crate::ui::badge(ui, &w.color, wine_color(&w.color), text_on(wine_color(&w.color), &w.color));
+                                if urgent { crate::ui::badge(ui, "⚠ À boire vite", Color32::from_rgb(200, 40, 40), Color32::WHITE); }
+                            });
+                            ui.label(RichText::new(format!("{} • {} • {}", w.producer, w.region, w.grape)).size(13.5).color(Color32::from_gray(90)));
+                            ui.label(RichText::new(status).strong().size(14.0).color(if urgent { Color32::from_rgb(190,30,30) } else { egui::Color32::from_rgb(30,110,60) }));
+                            ui.label(RichText::new(format!("Fenêtre idéale : {} → {}  •  📍 {}", w.apogee_start, w.drink_until, w.location)).size(13.0));
+                            if !w.notes.is_empty() { ui.label(RichText::new(&w.notes).italics().size(12.5).color(Color32::from_gray(110))); }
 
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{} {}", w.name, w.vintage)).strong().size(16.0));
-                            ui.label(RichText::new(format!("• {} • {}", w.color, w.region)).color(Color32::GRAY));
-                        });
-                        ui.label(format!("{} — {}", w.producer, w.grape));
-                        ui.horizontal(|ui| {
-                            ui.label(format!("Stock : {} × {:.0} € = {:.0} €", w.quantity, w.price, w.total_value()));
-                            ui.label(RichText::new(format!("📍 {}", w.location)).strong());
-                        });
-                        ui.label(RichText::new(status).color(if urgent { Color32::RED } else { egui::Color32::from_rgb(30,110,60) }).strong());
-                        ui.label(format!("Fenêtre de consommation : {} → {}", w.apogee_start, w.drink_until));
-                        if !w.notes.is_empty() { ui.label(RichText::new(&w.notes).italics()); }
-                        // stock +/- 
-                        ui.horizontal(|ui| {
-                            if ui.small_button("−").clicked() { /* handled below */ }
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Stock :").strong().size(14.0));
+                                if ui.add(egui::Button::new(RichText::new("−").size(18.0).strong()).min_size(Vec2::new(36.0,36.0)).rounding(8.0)).clicked() { delta = Some((w.id, -1)); }
+                                ui.label(RichText::new(format!("{} bouteille(s)", w.quantity)).size(16.0).strong());
+                                if ui.add(egui::Button::new(RichText::new("＋").size(18.0).strong()).min_size(Vec2::new(36.0,36.0)).rounding(8.0).fill(BORDEAUX)).clicked() { delta = Some((w.id, 1)); }
+                                ui.label(RichText::new(format!("• {:.0} € × {} = {:.0} €", w.price, w.quantity, w.total_value())).size(13.5).color(Color32::from_gray(90)));
+                                if ui.add(crate::ui::secondary_btn("🍷 J’ai bu une bouteille")).clicked() { drink_one = Some(w.id); }
+                            });
+
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                if ui.add(crate::ui::primary_btn("👃 Déguster / noter")).clicked() {
+                                    if let Some(i) = self.data.wines.iter().position(|x| x.id == w.id) { to_taste = Some(i); }
+                                }
+                                if ui.add(crate::ui::secondary_btn("✏️ Modifier")).clicked() { to_edit = Some(w.id); }
+                                if ui.add(crate::ui::secondary_btn("🗺️ Dans le plan")).clicked() { self.tab = Tab::Plan; }
+                                if ui.add(egui::Button::new(RichText::new("🗑️ Supprimer").size(14.0).color(Color32::from_rgb(170,40,40))).fill(Color32::from_rgb(253,238,238)).rounding(10.0).min_size(Vec2::new(0.0,40.0)).stroke(egui::Stroke::new(1.0, Color32::from_rgb(230,170,170)))).clicked() { to_delete = Some(w.id); }
+                            });
                         });
                     });
                 });
-                ui.horizontal(|ui| {
-                    if ui.small_button("✏️ Modifier").clicked() { to_edit = Some(w.id); }
-                    if ui.small_button("👃 Déguster / noter").clicked() {
-                        if let Some(i) = self.data.wines.iter().position(|x| x.id == w.id) { to_taste = Some(i); }
-                    }
-                    if ui.small_button("🗑️ Supprimer").clicked() { to_delete = Some(w.id); }
-                    if ui.small_button("📍 Voir dans le plan").clicked() { self.tab = Tab::Plan; }
+                ui.add_space(6.0);
+            }
+            if self.data.wines.is_empty() {
+                crate::ui::card().show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new("🍷").size(36.0));
+                        ui.label(RichText::new("Votre cave est vide pour le moment.").strong().size(16.0));
+                        crate::ui::hint(ui, "Ajoutez votre premier vin pour commencer à suivre sa garde et vos dégustations.");
+                        if ui.add(crate::ui::primary_btn("＋ Ajouter un vin")).clicked() { self.reset_wine_form(); self.tab = Tab::AddWine; }
+                    });
                 });
-            });
-            ui.add_space(4.0);
-            // +/- handled via buttons with immediate mutation (need index)
-            // we re-implement: buttons above were placeholders; use separate row in next frame? simpler: use ui in frame already passed. skip.
-        }
-        if self.data.wines.is_empty() { ui.label("Aucun vin pour le moment. Cliquez sur « Ajouter un vin »."); }
-        if let Some(id) = to_edit {
-            if let Some(w) = self.data.wines.iter().find(|w| w.id == id).cloned() { self.fill_form(&w); }
-        }
+            }
+        });
+
+        if let Some(id) = to_edit { if let Some(w) = self.data.wines.iter().find(|w| w.id == id).cloned() { self.fill_form(&w); } }
         if let Some(i) = to_taste { self.t_wine_idx = i; self.taste_reset(); self.tab = Tab::Tasting; }
         if let Some(id) = to_delete {
             self.data.wines.retain(|w| w.id != id);
             for c in self.data.plan.plan.cells.iter_mut() { if c.wine_id == Some(id) { c.wine_id = None; } }
             self.msg = "Vin supprimé.".into(); self.save();
         }
+        if let Some((id, d)) = delta {
+            if let Some(w) = self.data.wines.iter_mut().find(|w| w.id == id) {
+                w.quantity = (w.quantity + d).max(0);
+            }
+            self.save();
+        }
+        if let Some(id) = drink_one {
+            if let Some(w) = self.data.wines.iter_mut().find(|w| w.id == id) {
+                w.quantity = (w.quantity - 1).max(0);
+                if w.quantity == 0 { self.msg = "Dernière bouteille bue — pensez à noter la dégustation ! 🍷".into(); }
+                else { self.msg = "Bouteille dégustée, stock mis à jour.".into(); }
+            }
+            self.save();
+        }
     }
 
     fn ui_add_wine(&mut self, ui: &mut egui::Ui) {
         ui.heading(RichText::new(if self.editing_id.is_some() { "✏️ Modifier le vin" } else { "🍷 Ajouter un vin à la cave" }).color(BORDEAUX));
         egui::ScrollArea::vertical().show(ui, |ui| {
-            egui::Frame::none().fill(Color32::WHITE).rounding(8.0).inner_margin(egui::Margin::same(12.0)).show(ui, |ui| {
+            crate::ui::card().show(ui, |ui| {
                 ui.label(RichText::new("Identité").strong());
                 ui.horizontal(|ui| { ui.label("Nom du vin *"); ui.text_edit_singleline(&mut self.f_name); });
                 ui.horizontal(|ui| { ui.label("Producteur / domaine"); ui.text_edit_singleline(&mut self.f_producer); });
@@ -443,11 +548,11 @@ impl WineManagerApp {
             ui.add_space(4.0);
 
             // visual result preview as remove? cards per step
-            egui::Frame::none().fill(Color32::WHITE).rounding(8.0).inner_margin(egui::Margin::same(12.0)).show(ui, |ui| {
+            crate::ui::card().show(ui, |ui| {
                 Self::score_row(ui, "👁️ Visuel", &mut self.t_visual, &mut self.t_visual_notes);
             });
             ui.add_space(6.0);
-            egui::Frame::none().fill(Color32::WHITE).rounding(8.0).inner_margin(egui::Margin::same(12.0)).show(ui, |ui| {
+            crate::ui::card().show(ui, |ui| {
                 Self::score_row(ui, "👃 Nez", &mut self.t_nose, &mut self.t_nose_notes);
                 ui.label("Arômes détectés (séparés par des virgules) :");
                 ui.text_edit_singleline(&mut self.t_aromas);
@@ -458,11 +563,11 @@ impl WineManagerApp {
                 });
             });
             ui.add_space(6.0);
-            egui::Frame::none().fill(Color32::WHITE).rounding(8.0).inner_margin(egui::Margin::same(12.0)).show(ui, |ui| {
+            crate::ui::card().show(ui, |ui| {
                 Self::score_row(ui, "👅 Bouche", &mut self.t_palate, &mut self.t_palate_notes);
             });
             ui.add_space(6.0);
-            egui::Frame::none().fill(Color32::WHITE).rounding(8.0).inner_margin(egui::Margin::same(12.0)).show(ui, |ui| {
+            crate::ui::card().show(ui, |ui| {
                 ui.label(RichText::new("Commentaire & accord").strong());
                 ui.text_edit_multiline(&mut self.t_pairing);
                 ui.label("Accord mets & vins (ex. agneau rôti) :");
@@ -502,7 +607,7 @@ impl WineManagerApp {
                 let mut ts = self.data.tastings.clone(); ts.reverse();
                 let mut del: Option<u64> = None;
                 for t in &ts {
-                    egui::Frame::none().fill(Color32::WHITE).rounding(6.0).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
+                    crate::ui::card().show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(format!("{:.1}/10", t.overall())).strong().color(BORDEAUX).size(16.0));
                             ui.vertical(|ui| {
@@ -530,7 +635,7 @@ impl WineManagerApp {
         ui.add_space(4.0);
 
         // controls
-        egui::Frame::none().fill(Color32::WHITE).rounding(8.0).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
+        crate::ui::card().show(ui, |ui| {
             ui.text_edit_singleline(&mut self.data.plan.plan.name);
             ui.horizontal(|ui| {
                 ui.label("Lignes"); ui.add(egui::DragValue::new(&mut self.plan_rows).range(1..=12));
