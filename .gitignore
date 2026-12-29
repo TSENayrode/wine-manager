@@ -1,0 +1,6 @@
+/target
+*.exe
+*.zip
+wine_manager_data.json
+build.log
+.DS_Store
