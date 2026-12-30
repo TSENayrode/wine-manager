@@ -60,10 +60,30 @@ pub struct Tasting {
     #[serde(default)] pub onctuosite: Option<f32>,
     #[serde(default)] pub fraicheur: Option<f32>,
     #[serde(default)] pub tanins: Option<f32>,
+    /// Barème de notation : 0/1 = ancien (Visuel / Nez / Bouche sur 10), 2 = Bourse du Vin sur 20
+    /// (Œil /3, Nez /7, Bouche /10). Les anciennes fiches sont converties au chargement.
+    #[serde(default)] pub scale: u8,
 }
 impl Tasting {
     pub fn overall(&self) -> f32 {
-        (self.visual * 0.20 + self.nose * 0.35 + self.palate * 0.45).clamp(0.0, 10.0)
+        if self.scale >= 2 {
+            (self.visual + self.nose + self.palate).clamp(0.0, 20.0)
+        } else {
+            (self.visual * 0.20 + self.nose * 0.35 + self.palate * 0.45).clamp(0.0, 10.0) * 2.0
+        }
+    }
+}
+/// Convertit les anciennes notes sur 10 vers le barème Bourse du Vin :
+/// Œil sur 3, Nez sur 7, Bouche sur 10 (total sur 20), arrondi au demi-point.
+fn migrate_tasting_scale(d: &mut Data) {
+    let half = |x: f32| (x * 2.0).round() / 2.0;
+    for t in d.tastings.iter_mut() {
+        if t.scale < 2 {
+            t.visual = half((t.visual.clamp(0.0, 10.0) * 0.3).clamp(0.0, 3.0));
+            t.nose = half((t.nose.clamp(0.0, 10.0) * 0.7).clamp(0.0, 7.0));
+            t.palate = half(t.palate.clamp(0.0, 10.0).clamp(0.0, 10.0));
+            t.scale = 2;
+        }
     }
 }
 
@@ -232,7 +252,7 @@ pub fn data_path() -> PathBuf { PathBuf::from("wine_manager_data.json") }
 pub fn photos_dir() -> PathBuf { PathBuf::from("photos") }
 pub fn load() -> Data {
     if let Ok(s) = fs::read_to_string(data_path()) {
-        if let Ok(mut d) = serde_json::from_str::<Data>(&s) { d.plan.plan.migrate(); return d; }
+        if let Ok(mut d) = serde_json::from_str::<Data>(&s) { d.plan.plan.migrate(); migrate_tasting_scale(&mut d); return d; }
     }
     sample()
 }

@@ -159,17 +159,24 @@ fn api_add_tasting(body: &str) -> String {
     let aromas_str = v["aromas"].as_str().unwrap_or("");
     let aromas: Vec<String> = aromas_str.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
     let id = next_id();
+    // Barème Bourse du Vin : Œil /3, Nez /7, Bouche /10 (total sur 20)
+    let score = |key: &str, default: f32, max: f32| -> f32 {
+        (v[key].as_f64().unwrap_or(default as f64) as f32).clamp(0.0, max)
+    };
+    // Les tanins ne sont enregistrés que pour les vins rouges (les blancs, rosés et pétillants n'en ont pas)
+    let is_red = d.wines.iter().find(|w| same_id(w.id, wine_id)).map(|w| w.color == "Rouge").unwrap_or(true);
     let t = Tasting {
         id, wine_id, wine_name, date: today(),
-        visual: v["visual"].as_f64().unwrap_or(7.0) as f32, visual_notes: v["visual_notes"].as_str().unwrap_or("").to_string(),
-        nose: v["nose"].as_f64().unwrap_or(7.0) as f32, nose_notes: v["nose_notes"].as_str().unwrap_or("").to_string(),
+        visual: score("visual", 1.5, 3.0), visual_notes: v["visual_notes"].as_str().unwrap_or("").to_string(),
+        nose: score("nose", 3.5, 7.0), nose_notes: v["nose_notes"].as_str().unwrap_or("").to_string(),
         aromas,
-        palate: v["palate"].as_f64().unwrap_or(7.0) as f32, palate_notes: v["palate_notes"].as_str().unwrap_or("").to_string(),
+        palate: score("palate", 5.0, 10.0), palate_notes: v["palate_notes"].as_str().unwrap_or("").to_string(),
         comment: v["comment"].as_str().unwrap_or("").to_string(), pairing: v["pairing"].as_str().unwrap_or("").to_string(),
         photo: String::new(),
         onctuosite: branch_value(&v, "onctuosite"),
         fraicheur: branch_value(&v, "fraicheur"),
-        tanins: branch_value(&v, "tanins"),
+        tanins: if is_red { branch_value(&v, "tanins") } else { None },
+        scale: 2,
     };
     d.tastings.push(t);
     save(&d);

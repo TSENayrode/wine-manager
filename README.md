@@ -25,18 +25,40 @@ Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'enveloppe
 ## Fonctionnalités
 - **🏠 Ma cave** : alertes « à boire en priorité », statistiques, aperçu du plan, dernières dégustations
 - **🍾 Stock & rappels** : recherche/filtre couleur, tri par urgence, fenêtre de conservation (début d'apogée → à boire avant), +/- de stock, « j'ai bu une bouteille »
-- **👃 Dégustation** : notes Visuel / Nez / Bouche sur 10 (sliders + chips d'arômes), **profil à branches** (Onctuosité ↔ Fraîcheur, + Tanins pour les rouges), **photo de la bouteille**, note globale pondérée 20/35/45 et **fiches rangées par vin** avec recherche (voir ci-dessous)
+- **👃 Dégustation** : bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock** ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (rail horizontal Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; étoile en Y à trois branches pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
 - **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables (voir ci-dessous)
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés.
 
-## Nouveautés — Fiches de dégustation par vin, photo & profil à branches
+## Nouveautés — Dégustation repensée : note sur 20, schémas gradués et choix du vin
+
+### 🍷 « Nouvelle dégustation » : le vin d'abord
+- La fiche de dégustation est masquée tant qu'aucun vin n'est choisi ; l'historique des fiches reste visible en dessous. Un petit bouton **« Nouvelle dégustation »** ouvre une fenêtre de choix.
+- **Nouveau vin** (onglet par défaut) : nom, millésime, couleur, région, producteur, bouteilles en stock. Le vin est **enregistré dans la cave** (il apparaît aussitôt dans Stock, dans le plan et dans les alertes), puis la fiche de dégustation s'ouvre sur ce vin. Garde et prix se complètent ensuite dans Stock ou « Ajouter un vin ».
+- **Vin en stock** : liste triée des vins de la cave avec recherche (nom, millésime, région, couleur, producteur, cépage) ; un clic ouvre la dégustation de ce vin.
+- Depuis l'historique, **« Changer de vin »** rouvre la fenêtre directement sur l'onglet « Vin en stock ». Les boutons « Déguster » de Ma cave et du Stock ouvrent la fiche du vin concerné.
+
+### 🎯 Barème Bourse du Vin : une note sur 20
+- **Œil** : 0 à 3 (pas de 0,25) · **Nez** : 0 à 7 (pas de 0,5) · **Bouche** : 0 à 10 (pas de 0,5). La note globale est la **somme des trois** (sur 20) : 3 + 7 + 10 = 20, comme à la Bourse du Vin (bourseduvin.be).
+- Les valeurs par défaut (1,5 / 3,5 / 5) donnent 10/20. Les étoiles correspondent à la note divisée par 4 (20/20 = 5 étoiles). Le détail Œil + Nez + Bouche s'affiche sous la note, dans les fiches et sur l'accueil ; les totaux gardent leur précision (ex. 15,75/20).
+- **Anciennes fiches** (Visuel / Nez / Bouche sur 10, note pondérée 20/35/45) : converties automatiquement au chargement (×0,3 pour l'Œil, ×0,7 pour le Nez, Bouche inchangée, arrondi au demi-point le plus proche). Exemple : 7/7/7 sur 10 → 2,0/5,0/7,0 = **14,0/20**. Un indicateur de barème est enregistré avec chaque fiche.
+
+### 📐 Schéma de profil gradué (Onctuosité, Fraîcheur, Tanins)
+- **Vins blancs, rosés et pétillants** : un **axe horizontal gradué** tous les 0,5, **Onctuosité à gauche**, **Fraîcheur à droite**. Le centre de l'axe vaut 0 ; la poignée dorée « O » s'écarte vers la gauche et la poignée turquoise « F » vers la droite (10 = extrémité).
+- **Vins rouges** : une **étoile en forme de Y** avec trois branches graduées partant du centre — **Fraîcheur** (vers le haut, turquoise), **Onctuosité** (en bas à gauche, dorée) et **Tanins** (en bas à droite, bordeaux). Chaque branche va de 0 (centre) à 10 (extrémité).
+- À la souris ou au doigt : glissez une poignée, ou touchez l'axe / une branche pour y amener la poignée (en mode rouge, la branche la plus proche du toucher est choisie ; sur le rail, la poignée la plus proche en valeur). Au clavier : flèches (pas de 0,5), Page haut / bas (±1), Début / Fin (0 ou 10) ; la poignée garde le focus.
+- Les valeurs s'affichent en pastilles sous le schéma et sur chaque fiche ; les tanins ne sont enregistrés que pour les vins rouges.
+
+### 🔄 Compatibilité
+- Les fiches créées avant ce changement restent lisibles : notes converties au barème sur 20, photo et profil conservés ; on peut toujours ajouter, changer ou retirer une photo après coup.
+
+## Fiches de dégustation par vin & photo de la bouteille (v0.2.0)
 
 ### 📖 Fiches rangées par vin
 - L'historique de l'onglet **Déguster** regroupe les dégustations **par vin** : une ligne par vin (photo ou initiale colorée, nombre de dégustations, date de la dernière, meilleure note). Le groupe du vin sélectionné s'ouvre automatiquement, sinon le plus récent.
 - Un clic sur la ligne replie ou déplie le groupe ; le bouton **« Tout replier / Tout déplier »** agit sur tous les vins.
-- Chaque fiche est compacte : date, note globale, notes Visuel / Nez / Bouche, pastilles de profil, commentaire et photo. Le détail (arômes, notes de dégustation, accord mets & vins) se déplie avec **« ▾ Plus de détails »**.
+- Chaque fiche est compacte : date, note globale sur 20, notes Œil / Nez / Bouche, pastilles de profil, commentaire et photo. Le détail (arômes, notes de dégustation, accord mets & vins) se déplie avec **« ▾ Plus de détails »**.
 - Le champ **« 🔍 Retrouver un vin »** filtre par nom de vin, millésime, arôme, commentaire ou accord, sans tenir compte des accents ni des majuscules.
 
 ### 📷 Photo de la bouteille
@@ -45,11 +67,8 @@ Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étag�
 - Un clic sur la photo l'ouvre en grand : fond assombri, fermeture par ✕, clic à côté ou touche Échap.
 - Les images sont redimensionnées dans le navigateur (1000 px maximum, JPEG) puis stockées comme fichiers dans le dossier `photos/`, à côté de `wine_manager_data.json` (rien n'est encodé dans le JSON). Supprimer une fiche ou retirer la photo efface le fichier.
 
-### 🎚️ Profil du vin : curseurs à branches
-- Nouvelle étape **« Profil du vin »** dans la fiche : un rail horizontal portant deux branches — **Onctuosité** (poignée dorée « O », sous le rail) et **Fraîcheur** (poignée turquoise « F », au-dessus) — chacune de 0 à 10.
-- Pour les vins **rouges**, une troisième branche **Tanins** (poignée bordeaux « T », rail « Tanins souples → Tanins présents ») s'ajoute ; elle est masquée pour les blancs, rosés et pétillants.
-- À la souris ou au doigt : glissez une poignée, ou touchez le rail pour que la poignée la plus proche suive le geste. Au clavier : flèches (pas de 0,5), Début / Fin (0 ou 10), Page haut / bas.
-- Les valeurs enregistrées (0 à 10) s'affichent en pastilles sur chaque fiche ; les tanins ne sont pas enregistrés pour les vins non rouges. La note globale reste calculée sur Visuel 20 % / Nez 35 % / Bouche 45 %.
+### 🎚️ Profil du vin : schémas gradués
+- L'étape **« Profil du vin »** utilise désormais les schémas gradués décrits plus haut (rail horizontal ou étoile en Y) ; les valeurs enregistrées (0 à 10) et les pastilles sur les fiches ne changent pas.
 
 ### 🔄 Compatibilité
 - Les anciennes fiches sans photo ni profil restent lisibles et s'affichent normalement (sans pastilles de profil) ; on peut leur ajouter une photo après coup.

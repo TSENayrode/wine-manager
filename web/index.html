@@ -107,9 +107,23 @@
 
     <!-- TASTING -->
     <section id="tab-tasting" class="tab">
-      <div class="card">
-        <div class="tasting-top">
-          <label class="field tasting-wine-field"><span>Vin dégusté</span><select id="tastingWine"></select></label>
+      <div class="tasting-bar">
+        <button type="button" class="btn new-tasting-btn" id="newTastingBtn"><span class="ntb-plus">＋</span> Nouvelle dégustation</button>
+        <span class="hint" id="tastingBarHint">Choisissez un vin en stock, ou créez un nouveau vin qui sera ajouté à votre cave.</span>
+      </div>
+
+      <div id="tastingSheet" class="tasting-sheet" hidden>
+      <div class="card tasting-top">
+        <div class="tasting-current">
+          <span class="tc-wine-dot" id="tCurDot">?</span>
+          <div class="tasting-current-main">
+            <span class="tasting-current-kicker">Vin dégusté</span>
+            <b id="tCurName">—</b>
+            <span class="muted" id="tCurMeta"></span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="tChangeWineBtn">⇄ Changer de vin</button>
+        </div>
+        <div class="tasting-top-row">
           <div class="photo-pick">
             <div class="photo-prev" id="tPhotoPrev" hidden>
               <img id="tPhotoImg" alt="Photo de la bouteille dégustée">
@@ -118,60 +132,45 @@
             <button type="button" class="btn btn-ghost photo-btn" id="tPhotoBtn"><span class="photo-btn-ico">📷</span><span id="tPhotoBtnLabel">Ajouter une photo</span></button>
             <span class="hint">Photo de la bouteille (facultatif)</span>
           </div>
-        </div>
-        <div class="actions-row">
-          <button class="btn btn-ghost" id="resetTastingBtn" type="button">↺ Nouvelle fiche</button>
+          <button class="btn btn-ghost btn-sm" id="resetTastingBtn" type="button">↺ Réinitialiser la fiche</button>
         </div>
         <input type="file" id="tastingPhotoInput" accept="image/*" hidden>
       </div>
 
-      <div class="card step-card">
-        <div class="step-head"><span class="step-ico">👁️</span><h3>Visuel</h3><b class="step-score" id="scoreVisualLabel">7.0 / 10</b></div>
-        <input type="range" min="0" max="10" step="0.5" value="7" id="tVisual" class="slider visual">
+      <div class="card step-card step-oeil">
+        <div class="step-head"><span class="step-ico">👁️</span><h3>Œil <small>robe, limpidité, intensité</small></h3><b class="step-score" id="scoreVisualLabel">1.5 <small>/ 3</small></b></div>
+        <input type="range" min="0" max="3" step="0.25" value="1.5" id="tVisual" class="slider visual" aria-label="Note de l’œil sur 3">
+        <div class="slider-ends"><span>0</span><span>1</span><span>2</span><span>3 pts</span></div>
         <div class="chips" data-target="tVisualNotes"><button type="button">Clair</button><button type="button">Trouble</button><button type="button">Robe intense</button><button type="button">Bulles fines</button><button type="button">Limpide</button></div>
         <textarea id="tVisualNotes" rows="2" placeholder="Ex. robe grenat, reflets tuilés…"></textarea>
       </div>
 
-      <div class="card step-card">
-        <div class="step-head"><span class="step-ico">👃</span><h3>Nez</h3><b class="step-score" id="scoreNoseLabel">7.0 / 10</b></div>
-        <input type="range" min="0" max="10" step="0.5" value="7" id="tNose" class="slider nose">
+      <div class="card step-card step-nez">
+        <div class="step-head"><span class="step-ico">👃</span><h3>Nez <small>intensité, complexité, netteté</small></h3><b class="step-score" id="scoreNoseLabel">3.5 <small>/ 7</small></b></div>
+        <input type="range" min="0" max="7" step="0.5" value="3.5" id="tNose" class="slider nose" aria-label="Note du nez sur 7">
+        <div class="slider-ends"><span>0</span><span>3,5</span><span>7 pts</span></div>
         <div class="chips" data-target="tNoseNotes"><button type="button">Fruits rouges</button><button type="button">Fleurs</button><button type="button">Épices</button><button type="button">Boisé</button><button type="button">Minéral</button></div>
         <textarea id="tNoseNotes" rows="2" placeholder="Ex. premier nez de cerise noire, ouverture sur la violette…"></textarea>
         <label class="field"><span>Arômes détectés <small>(séparés par des virgules)</small></span><input id="tAromas" type="text" placeholder="Cerise, framboise, vanille…"></label>
         <div class="chips" data-target="tAromas"><button type="button">Cerise</button><button type="button">Framboise</button><button type="button">Cassis</button><button type="button">Violet</button><button type="button">Rose</button><button type="button">Vanille</button><button type="button">Café</button><button type="button">Tabac</button><button type="button">Cuir</button><button type="button">Miel</button><button type="button">Agrumes</button><button type="button">Pêche</button><button type="button">Minéral</button><button type="button">Herbes</button></div>
       </div>
 
-      <div class="card step-card">
-        <div class="step-head"><span class="step-ico">👅</span><h3>Bouche</h3><b class="step-score" id="scorePalateLabel">7.0 / 10</b></div>
-        <input type="range" min="0" max="10" step="0.5" value="7" id="tPalate" class="slider palate">
+      <div class="card step-card step-bouche">
+        <div class="step-head"><span class="step-ico">👅</span><h3>Bouche <small>équilibre, corps, longueur</small></h3><b class="step-score" id="scorePalateLabel">5.0 <small>/ 10</small></b></div>
+        <input type="range" min="0" max="10" step="0.5" value="5" id="tPalate" class="slider palate" aria-label="Note de la bouche sur 10">
+        <div class="slider-ends"><span>0</span><span>5</span><span>10 pts</span></div>
         <div class="chips" data-target="tPalateNotes"><button type="button">Équilibré</button><button type="button">Tanins fondus</button><button type="button">Acidité vive</button><button type="button">Long en bouche</button><button type="button">Rondeur</button></div>
         <textarea id="tPalateNotes" rows="2" placeholder="Ex. attaque soyeuse, finale longue sur les épices douces…"></textarea>
       </div>
 
       <div class="card step-card profile-card">
         <div class="step-head"><span class="step-ico">🎚️</span><h3>Profil du vin</h3><span class="profile-kind" id="profileKind">2 branches</span></div>
-        <p class="hint" id="profileHint">Glissez les poignées : à gauche « Onctuosité », à droite « Fraîcheur ». Plus la poignée est à droite, plus le critère est marqué.</p>
-        <div id="branchWidget" class="branch-widget">
-          <div class="branch-rail" data-rail="profil">
-            <div class="branch-track"></div>
-            <button type="button" class="branch-handle o" data-branch="onctuosite" role="slider" aria-label="Onctuosité" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5" style="left:50%"><span class="branch-stem"></span><span class="branch-knob">O</span></button>
-            <button type="button" class="branch-handle f" data-branch="fraicheur" role="slider" aria-label="Fraîcheur" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5" style="left:50%"><span class="branch-stem"></span><span class="branch-knob">F</span></button>
-          </div>
-          <div class="branch-ends"><span class="end o">Onctuosité</span><span class="end f">Fraîcheur</span></div>
-          <div class="branch-reads">
-            <span class="read o"><i class="dot"></i>Onctuosité <b id="readOnctuosite">5.0</b>/10</span>
-            <span class="read f"><i class="dot"></i>Fraîcheur <b id="readFraicheur">5.0</b>/10</span>
-          </div>
-          <div class="tannins-row hidden" id="tanninsRow">
-            <div class="branch-rail tanins" data-rail="tanins">
-              <div class="branch-track"></div>
-              <button type="button" class="branch-handle t" data-branch="tanins" role="slider" aria-label="Tanins" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5" style="left:50%"><span class="branch-stem"></span><span class="branch-knob">T</span></button>
-            </div>
-            <div class="branch-ends"><span class="end t">Tanins souples</span><span class="end t">Tanins présents</span></div>
-            <div class="branch-reads">
-              <span class="read t"><i class="dot"></i>Tanins <b id="readTanins">5.0</b>/10</span>
-            </div>
-          </div>
+        <p class="hint" id="profileHint">Glissez les poignées le long des graduations, ou touchez directement l’axe.</p>
+        <div id="branchWidget" class="branch-widget" data-mode="line"></div>
+        <div class="branch-reads">
+          <span class="read o"><i class="dot"></i>Onctuosité <b id="readOnctuosite">5.0</b><em>/10</em></span>
+          <span class="read f"><i class="dot"></i>Fraîcheur <b id="readFraicheur">5.0</b><em>/10</em></span>
+          <span class="read t" id="readTaninsChip"><i class="dot"></i>Tanins <b id="readTanins">5.0</b><em>/10</em></span>
         </div>
       </div>
 
@@ -181,16 +180,22 @@
       </div>
 
       <div class="overall-card">
-        <div>
+        <div class="overall-main">
           <div class="overall-label">Note globale</div>
-          <div class="overall-score"><span id="overallScore">7.0</span><small> / 10</small></div>
+          <div class="overall-score"><span id="overallScore">10.0</span><small> / 20</small></div>
           <div class="stars" id="overallStars">★★★☆☆</div>
-          <div class="overall-detail">Visuel 20% • Nez 35% • Bouche 45%</div>
+          <div class="overall-breakdown" id="overallDetail">
+            <span class="ob o">👁️ Œil <b id="obOeil">1.5</b><em>/3</em></span>
+            <span class="ob n">👃 Nez <b id="obNez">3.5</b><em>/7</em></span>
+            <span class="ob b">👅 Bouche <b id="obBouche">5.0</b><em>/10</em></span>
+          </div>
+          <div class="overall-rule">Barème Bourse du Vin — Œil 3 pts • Nez 7 pts • Bouche&nbsp;10&nbsp;pts</div>
         </div>
         <button class="btn btn-gold big" id="saveTastingBtn" type="button">💾 Enregistrer la dégustation</button>
       </div>
+      </div><!-- /#tastingSheet -->
 
-      <div class="card">
+      <div class="card tasting-history-card">
         <div class="card-head tasting-head">
           <h3>📖 Fiches de dégustation</h3>
           <span class="muted" id="tastingCount"></span>
@@ -203,6 +208,49 @@
         </div>
         <div id="tastingHistory" class="tasting-history"></div>
         <input type="file" id="historyPhotoInput" accept="image/*" hidden>
+      </div>
+
+      <!-- Choix du vin pour une nouvelle dégustation -->
+      <div id="tastePicker" class="taste-picker" hidden role="dialog" aria-modal="true" aria-labelledby="tastePickerTitle">
+        <div class="taste-picker-box">
+          <div class="tp-head">
+            <div>
+              <h3 id="tastePickerTitle">Nouvelle dégustation</h3>
+              <p class="tp-sub">Quel vin allez-vous déguster&nbsp;?</p>
+            </div>
+            <button type="button" class="tp-close" id="tastePickerClose" aria-label="Fermer">✕</button>
+          </div>
+          <div class="tp-tabs" role="tablist">
+            <button type="button" class="tp-tab active" data-ptab="new" role="tab" aria-selected="true">🆕 Nouveau vin</button>
+            <button type="button" class="tp-tab" data-ptab="stock" role="tab" aria-selected="false">🍷 Vin en stock <span id="tpStockCount"></span></button>
+          </div>
+          <div class="tp-pane" id="tpPaneNew">
+            <p class="hint tp-lead">Le vin est d’abord ajouté à votre cave, puis vous le notez tout de suite.</p>
+            <form id="quickWineForm" autocomplete="off">
+              <label class="field"><span>Nom du vin *</span><input id="qwName" required placeholder="Ex. Château Margaux" maxlength="120"></label>
+              <div class="grid-3">
+                <label class="field"><span>Millésime</span><input id="qwVintage" type="number" min="1900" max="2100" value="2021"></label>
+                <label class="field"><span>Couleur</span><select id="qwColor"><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option></select></label>
+                <label class="field"><span>Région</span><input id="qwRegion" placeholder="Ex. Bordeaux"></label>
+              </div>
+              <div class="grid-2">
+                <label class="field"><span>Producteur <small>(facultatif)</small></span><input id="qwProducer" placeholder="Ex. Domaine X"></label>
+                <label class="field"><span>Bouteilles en stock</span><input id="qwQty" type="number" min="0" max="999" value="1"></label>
+              </div>
+              <p class="hint">Vous compléterez garde, prix et emplacement plus tard dans <b>Stock</b> ou <b>Ajouter un vin</b>.</p>
+              <div class="actions-row tp-actions">
+                <button class="btn btn-primary big" type="submit" id="qwSubmit">Ajouter à la cave et déguster →</button>
+              </div>
+            </form>
+          </div>
+          <div class="tp-pane" id="tpPaneStock" hidden>
+            <div class="search-row tp-search">
+              <span class="search-icon">🔎</span>
+              <input id="tpStockSearch" type="search" placeholder="Rechercher un vin en stock…" autocomplete="off">
+            </div>
+            <div id="tpStockList" class="tp-stock-list"></div>
+          </div>
+        </div>
       </div>
     </section>
 

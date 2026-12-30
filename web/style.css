@@ -141,7 +141,8 @@ input,select,textarea{font:inherit}
 .overall-detail{color:#d9c6a5;font-size:12.5px;margin-top:2px}
 .tasting-item{display:flex;gap:14px;padding:12px 0;border-bottom:1px solid #f1e8d8}
 .tasting-item:last-child{border-bottom:0}
-.tasting-score{background:var(--bordeaux);color:#fff;border-radius:14px;width:62px;height:62px;display:grid;place-items:center;font-weight:900;font-size:19px;flex:0 0 62px}
+.tasting-score{background:linear-gradient(135deg,#7a1c33,#5c1226);color:#fff;border-radius:14px;width:62px;height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;font-size:19px;line-height:1.05;flex:0 0 62px;box-shadow:0 3px 8px rgba(92,18,38,.2);font-variant-numeric:tabular-nums}
+.tasting-score small{font-size:10.5px;font-weight:700;opacity:.8}
 .tasting-meta{flex:1;min-width:0}
 .tasting-meta b{color:var(--bordeaux)}
 
@@ -306,85 +307,172 @@ input,select,textarea{font:inherit}
   .planner{grid-template-columns:1fr}
   .plan-topline{grid-template-columns:1fr}
 }
-/* ---- Dégustation : photo, curseurs à branches, fiches groupées par vin ---- */
-.tasting-top{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap}
-.tasting-wine-field{flex:1;min-width:220px}
+/* ---- Dégustation : fiche en cours, fenêtre de choix du vin, profil gradué, photo, fiches groupées par vin ---- */
+.tasting-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.new-tasting-btn{background:linear-gradient(135deg,#5c1226,#84203c);color:#fff;border-radius:999px;padding:8px 16px 8px 10px;font-size:13.5px;font-weight:800;letter-spacing:.1px;box-shadow:0 4px 14px rgba(92,18,38,.28),inset 0 1px 0 rgba(255,255,255,.14);gap:8px;transition:transform .15s,box-shadow .15s,background .15s}
+.new-tasting-btn:hover{background:linear-gradient(135deg,#6a1630,#94274a);box-shadow:0 6px 18px rgba(92,18,38,.34);transform:translateY(-1px)}
+.new-tasting-btn:active{transform:scale(.98)}
+.new-tasting-btn:focus-visible{outline:none;box-shadow:0 0 0 3px #fff,0 0 0 5px var(--gold)}
+.ntb-plus{width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.18);display:inline-grid;place-items:center;font-size:15px;font-weight:800;line-height:1}
+.tasting-sheet[hidden]{display:none}
+.tasting-sheet{animation:fade .2s ease}
+
+/* En-tête de la fiche : vin dégusté + photo */
+.tasting-top{padding:16px 18px}
+.tasting-current{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tc-wine-dot{flex:0 0 46px;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-weight:900;font-size:19px;color:#fff;background:linear-gradient(135deg,#7a1c33,#5c1226);box-shadow:0 3px 10px rgba(92,18,38,.25)}
+.tc-wine-dot.blanc{background:linear-gradient(135deg,#d9b352,#b58a2a);color:#3d2c06}
+.tc-wine-dot.rose{background:linear-gradient(135deg,#e8979f,#c96b78);color:#4d1218}
+.tc-wine-dot.petillant{background:linear-gradient(135deg,#e0c860,#b89a34);color:#40320a}
+.tasting-current-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tasting-current-kicker{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:var(--muted)}
+.tasting-current-main b{font-size:19px;color:var(--bordeaux);line-height:1.25;overflow-wrap:anywhere}
+.tasting-current-main .muted{font-size:12.5px}
+.tasting-top-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)}
 .photo-pick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.photo-prev{position:relative;width:74px;height:74px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#f3ecde;flex:0 0 74px}
+.photo-prev{position:relative;width:72px;height:72px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#f3ecde;flex:0 0 72px;box-shadow:0 3px 10px rgba(43,33,24,.12)}
 .photo-prev[hidden]{display:none}
 .photo-prev img{width:100%;height:100%;object-fit:cover;display:block}
 .photo-x{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(43,33,24,.78);color:#fff;font-size:12px;line-height:1;display:grid;place-items:center;padding:0}
 .photo-x:hover{background:#c92a3a}
 .photo-btn{display:inline-flex;align-items:center;gap:8px}
-.photo-btn-ico{font-size:18px;line-height:1}
+.photo-btn-ico{font-size:17px;line-height:1}
 
+/* Étapes Œil / Nez / Bouche */
+.step-card{border-left:6px solid var(--gold);position:relative}
+.step-card.step-oeil{border-left-color:#b08d45}
+.step-card.step-nez{border-left-color:#8a5a8c}
+.step-card.step-bouche{border-left-color:#8a1c34}
+.step-head{display:flex;align-items:center;gap:12px}
+.step-head h3{flex:1;margin:0;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.step-head h3 small{font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:0}
+.step-ico{flex:0 0 40px;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:20px;background:linear-gradient(160deg,#fbf5e7,#f1e6cf);border:1px solid #ecdbb9}
+.step-nez .step-ico{background:linear-gradient(160deg,#f7eff7,#ecdfee);border-color:#e2cde3}
+.step-bouche .step-ico{background:linear-gradient(160deg,#faeef0,#f2dfe2);border-color:#e8c8cd}
+.profile-card .step-ico{background:linear-gradient(160deg,#eef7f6,#e0efed);border-color:#c4e2de}
+.step-score{color:var(--bordeaux);font-size:16px;background:#f8f2e6;border:1px solid var(--line);border-radius:999px;padding:5px 12px;white-space:nowrap;font-weight:900}
+.step-score small{font-size:12px;font-weight:700;color:var(--muted);margin-left:1px}
+.slider{-webkit-appearance:none;appearance:none;width:100%;height:30px;margin:10px 0 0;background:transparent;cursor:pointer;accent-color:var(--bordeaux)}
+.slider:focus{outline:none}
+.slider::-webkit-slider-runnable-track{height:8px;border-radius:999px;background:linear-gradient(90deg,#ead9b6,#d9bd82)}
+.slider::-moz-range-track{height:8px;border-radius:999px;background:linear-gradient(90deg,#ead9b6,#d9bd82)}
+.slider.nose::-webkit-slider-runnable-track{background:linear-gradient(90deg,#ecdcec,#c9a4c7)}
+.slider.nose::-moz-range-track{background:linear-gradient(90deg,#ecdcec,#c9a4c7)}
+.slider.palate::-webkit-slider-runnable-track{background:linear-gradient(90deg,#f0d6da,#c57184)}
+.slider.palate::-moz-range-track{background:linear-gradient(90deg,#f0d6da,#c57184)}
+.slider::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:#fff;border:4px solid #b08d45;box-shadow:0 2px 8px rgba(43,33,24,.28);transition:transform .12s}
+.slider::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:4px solid #b08d45;box-shadow:0 2px 8px rgba(43,33,24,.28)}
+.slider.nose::-webkit-slider-thumb{border-color:#8a5a8c}
+.slider.nose::-moz-range-thumb{border-color:#8a5a8c}
+.slider.palate::-webkit-slider-thumb{border-color:#8a1c34}
+.slider.palate::-moz-range-thumb{border-color:#8a1c34}
+.slider:active::-webkit-slider-thumb{transform:scale(1.1)}
+.slider:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px #fff,0 0 0 5px #b08d45,0 2px 8px rgba(43,33,24,.28)}
+.slider-ends{display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;color:var(--muted);margin:2px 2px 8px;letter-spacing:.2px}
+.step-card textarea{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fffdf8;outline:none;font:inherit;color:var(--ink);resize:vertical}
+.step-card textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(176,141,69,.18)}
+
+/* Profil du vin : schéma gradué (rail horizontal ou étoile en Y) */
 .profile-card{border-left-color:#1f8f8a}
-.profile-kind{background:#f3ecde;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:700;color:#7a5a22;white-space:nowrap}
-.branch-widget{margin-top:14px;--o:#c9922c;--f:#1f8f8a;--t:#8a1c34}
-.branch-rail{position:relative;height:104px;margin:0 16px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
-.branch-rail.tanins{height:84px}
-.branch-track{position:absolute;left:0;right:0;top:46px;height:12px;border-radius:999px;background:linear-gradient(90deg,#d5a13c 0%,#ecd9a6 42%,#eef0e2 58%,#3fa39d 100%);box-shadow:inset 0 1px 2px rgba(0,0,0,.18)}
-.branch-rail.tanins .branch-track{background:linear-gradient(90deg,#e6cbb8 0%,#d9a79b 35%,#b4576b 65%,#6b1226 100%)}
-.branch-handle{position:absolute;top:52px;width:36px;height:36px;margin:0 0 0 -18px;padding:0;border:0;background:none;transform:translateY(-50%);z-index:2;color:var(--o);-webkit-tap-highlight-color:transparent}
-.branch-handle.o{color:var(--o)}
-.branch-handle.f{color:var(--f)}
-.branch-handle.t{color:var(--t)}
-.branch-stem{position:absolute;left:16px;top:18px;width:4px;height:14px;border-radius:2px;background:currentColor}
-.branch-handle.f .branch-stem{top:4px;height:14px}
-.branch-handle.t .branch-stem{height:32px}
-.branch-rail.tanins .branch-handle{top:22px}
-.branch-knob{position:absolute;left:3px;top:32px;width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid currentColor;color:currentColor;display:grid;place-items:center;font-size:12px;font-weight:800;line-height:1;box-shadow:0 2px 6px rgba(0,0,0,.22);transition:box-shadow .12s,transform .12s}
-.branch-handle.f .branch-knob{top:-26px}
-.branch-handle.t .branch-knob{top:44px}
-.branch-handle:active .branch-knob{transform:scale(1.08);box-shadow:0 3px 10px rgba(0,0,0,.3)}
-.branch-handle:focus-visible{outline:none}
-.branch-handle:focus-visible .branch-knob{box-shadow:0 0 0 3px #fff,0 0 0 6px currentColor}
-.branch-ends{display:flex;justify-content:space-between;gap:10px;margin-top:2px;font-size:13px;font-weight:700}
-.branch-ends .end.o{color:#8a6216}
-.branch-ends .end.f{color:#16706c}
-.branch-ends .end.t{color:#7a1830}
-.branch-reads{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.read{display:inline-flex;align-items:center;gap:6px;background:#f6f0e4;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600;color:#5b4a36}
-.read b{font-size:15px;color:var(--ink)}
+.profile-kind{background:#e8f4f2;border:1px solid #bfe0db;border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:800;color:#13615d;white-space:nowrap}
+.branch-widget{margin:10px 0 4px;--o:#c9922c;--f:#1f8f8a;--t:#8a1c34;user-select:none;-webkit-user-select:none;touch-action:none}
+.profile-svg{display:block;width:100%;height:auto;overflow:visible;cursor:pointer;font-family:inherit}
+.profile-line{max-width:600px;margin:0 auto}
+.profile-y{max-width:460px;margin:0 auto}
+.profile-svg text{font-family:inherit;user-select:none;-webkit-user-select:none;pointer-events:none}
+.pb-axis{stroke:#c9b48f;stroke-width:2.6;stroke-linecap:round}
+.profile-y .pb-axis{stroke-width:3}
+.pb-branch.o .pb-axis{stroke:#d8ab55}
+.pb-branch.f .pb-axis{stroke:#3f9f99}
+.pb-branch.t .pb-axis{stroke:#a63e56}
+.pb-tick{stroke:#cbb894;stroke-width:1.3;stroke-linecap:round}
+.pb-tick.major{stroke:#a48c66;stroke-width:1.9}
+.pb-tick.end{stroke:#6b543a;stroke-width:2.3}
+.pb-branch.o .pb-tick{stroke:#d8b067}
+.pb-branch.o .pb-tick.major{stroke:#b9852a}
+.pb-branch.f .pb-tick{stroke:#6db8b3}
+.pb-branch.f .pb-tick.major{stroke:#1f8f8a}
+.pb-branch.t .pb-tick{stroke:#c47a8c}
+.pb-branch.t .pb-tick.major{stroke:#8a1c34}
+.pb-label{font-size:14px;font-weight:800;letter-spacing:.1px}
+.pb-label.o{fill:#8a6216}
+.pb-label.f{fill:#136b66}
+.pb-label.t{fill:#7a1830}
+.pb-hub{fill:#fff;stroke:#b08d45;stroke-width:3}
+.pb-handle{cursor:grab;-webkit-tap-highlight-color:transparent}
+.pb-handle:active{cursor:grabbing}
+.pb-handle.o{color:var(--o)}
+.pb-handle.f{color:var(--f)}
+.pb-handle.t{color:var(--t)}
+.pb-stem{stroke:currentColor;stroke-width:3;stroke-linecap:round}
+.pb-knob{fill:#fff;stroke:currentColor;stroke-width:3.5;filter:drop-shadow(0 1.5px 2px rgba(0,0,0,.28));transition:stroke-width .1s}
+.pb-letter{font-size:14px;font-weight:900;fill:currentColor}
+.pb-handle:focus{outline:none}
+.pb-handle:focus-visible .pb-knob{stroke-width:5.5}
+.branch-reads{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.read{display:inline-flex;align-items:center;gap:6px;background:#f8f3e8;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;color:#5b4a36}
+.read b{font-size:15px;color:var(--ink);margin-left:2px}
+.read em{font-style:normal;font-size:11.5px;color:var(--muted);font-weight:700}
+.read.hidden{display:none}
 .read .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:0 0 10px}
 .read.o .dot{background:var(--o)}
 .read.f .dot{background:var(--f)}
 .read.t .dot{background:var(--t)}
-.tannins-row{margin-top:16px;padding-top:12px;border-top:1px dashed var(--line)}
-.tannins-row.hidden{display:none}
 
+/* Note globale sur 20 */
+.overall-card{position:relative;overflow:hidden;background:radial-gradient(120% 160% at 100% 0%,#8a2745 0%,rgba(138,39,69,0) 55%),linear-gradient(135deg,#5c1226,#6e1730 60%,#57101f);color:#fff;border-radius:20px;padding:22px 24px;display:flex;justify-content:space-between;gap:18px;align-items:center;box-shadow:0 12px 30px rgba(92,18,38,.28);margin-bottom:16px;flex-wrap:wrap}
+.overall-card::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.07),transparent 42%);pointer-events:none}
+.overall-main{position:relative;min-width:0}
+.overall-label{font-size:12px;color:#e8d2a8;font-weight:800;text-transform:uppercase;letter-spacing:1px}
+.overall-score{font-size:46px;font-weight:900;line-height:1.05;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.overall-score small{font-size:18px;color:#e2c998;font-weight:700;margin-left:2px}
+.stars{color:#f2c14e;font-size:22px;letter-spacing:3px;margin-top:2px;text-shadow:0 1px 2px rgba(0,0,0,.25)}
+.overall-breakdown{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:10px}
+.overall-breakdown .ob{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:700;color:#f3e6d2}
+.overall-breakdown .ob b{font-size:14px;color:#fff;font-variant-numeric:tabular-nums}
+.overall-breakdown .ob em{font-style:normal;color:#d9c6a5;font-weight:700}
+.overall-rule{position:relative;color:#cdb894;font-size:11.5px;margin-top:8px;letter-spacing:.2px}
+.overall-card .btn-gold{position:relative;background:linear-gradient(135deg,#d2ae63,#b08d45);box-shadow:0 6px 18px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.35);white-space:normal}
+.overall-card .btn-gold:hover{background:linear-gradient(135deg,#ddb96e,#bb9850)}
+.overall-card .btn-gold:focus-visible{outline:none;box-shadow:0 0 0 3px #5c1226,0 0 0 5px #f2c14e}
+
+/* Historique : fiches rangées par vin */
+.tasting-history-card{padding-top:16px}
 .tasting-head{flex-wrap:wrap}
+.tasting-head h3{display:flex;align-items:center;gap:8px}
 .tasting-tools{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:8px 0 14px}
 .tasting-search{flex:1;min-width:200px;margin:0}
 .tasting-tool-actions{display:flex;gap:8px}
 .tasting-history{display:flex;flex-direction:column;gap:10px}
-.tasting-group{border:1px solid var(--line);border-radius:16px;background:#fffdf8;overflow:hidden;transition:box-shadow .15s,border-color .15s}
-.tasting-group.open{border-color:#d9c7a4;box-shadow:0 4px 14px rgba(92,18,38,.07)}
+.tasting-group{border:1px solid var(--line);border-radius:16px;background:#fffdf8;overflow:hidden;transition:box-shadow .18s,border-color .18s,transform .18s}
+.tasting-group:hover{border-color:#d9c7a4}
+.tasting-group.open{border-color:#d9c7a4;box-shadow:0 6px 18px rgba(92,18,38,.08);background:#fffdf9}
 .tg-head{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;padding:12px 14px;color:inherit}
-.tg-head:hover{background:#f7f0e2}
+.tg-head:hover{background:#f8f1e3}
 .tg-head:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
-.tg-thumb{flex:0 0 46px;width:46px;height:46px;border-radius:12px;object-fit:cover;display:grid;place-items:center;font-weight:900;font-size:20px;color:#fff;background:var(--bordeaux)}
-.tg-initial.blanc{background:#c29a3a}
-.tg-initial.rose{background:#d97883}
-.tg-initial.petillant{background:#c4ad3c}
+.tg-thumb{flex:0 0 46px;width:46px;height:46px;border-radius:12px;object-fit:cover;display:grid;place-items:center;font-weight:900;font-size:20px;color:#fff;background:linear-gradient(135deg,#7a1c33,#5c1226)}
+.tg-initial.blanc{background:linear-gradient(135deg,#d9b352,#b58a2a);color:#3d2c06}
+.tg-initial.rose{background:linear-gradient(135deg,#e8979f,#c96b78);color:#4d1218}
+.tg-initial.petillant{background:linear-gradient(135deg,#e0c860,#b89a34);color:#40320a}
 .tg-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .tg-name{font-weight:800;color:var(--bordeaux);font-size:16px;line-height:1.25;overflow-wrap:anywhere}
 .tg-filter{font-weight:600;color:var(--muted);font-size:12px}
 .tg-sub{font-size:12.5px;color:var(--muted)}
 .tg-sub b{color:var(--ink)}
-.tg-score{flex:0 0 auto;background:var(--bordeaux);color:#fff;font-weight:900;font-size:16px;border-radius:12px;padding:8px 10px;min-width:52px;text-align:center}
+.tg-score{flex:0 0 auto;background:linear-gradient(135deg,#6e1730,#5c1226);color:#fff;font-weight:900;font-size:17px;border-radius:12px;padding:6px 10px;min-width:56px;text-align:center;line-height:1.05;display:flex;flex-direction:column;align-items:center;box-shadow:0 3px 8px rgba(92,18,38,.22);font-variant-numeric:tabular-nums}
+.tg-score small{font-size:10px;font-weight:700;opacity:.75;letter-spacing:.2px}
 .tg-chev{flex:0 0 auto;color:var(--muted);font-size:18px;transition:transform .18s;width:20px;text-align:center}
 .tasting-group.open .tg-chev{transform:rotate(180deg)}
 .tg-body{padding:0 14px 14px;border-top:1px solid #f0e6d3;display:flex;flex-direction:column;gap:12px}
 .tg-body[hidden]{display:none}
 .tg-body > .tasting-card:first-child{margin-top:12px}
-.tasting-card{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:#fff}
+.tasting-card{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:#fff;box-shadow:0 2px 8px rgba(43,33,24,.04)}
 .tc-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .tc-date{font-weight:700;color:#6b543a;font-size:14px}
-.tc-score{background:var(--bordeaux);color:#fff;border-radius:12px;padding:5px 10px;font-weight:900;font-size:18px;white-space:nowrap}
-.tc-score small{font-size:11px;font-weight:600;opacity:.8;margin-left:2px}
+.tc-score{background:linear-gradient(135deg,#7a1c33,#5c1226);color:#fff;border-radius:12px;padding:5px 10px;font-weight:900;font-size:18px;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:0 3px 8px rgba(92,18,38,.2)}
+.tc-score small{font-size:11px;font-weight:700;opacity:.8;margin-left:2px}
 .tc-subs{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:13px;color:var(--muted)}
-.tc-subs b{color:var(--ink)}
+.tc-subs b{color:var(--ink);font-variant-numeric:tabular-nums}
 .profile-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
 .profile-chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:700;border:1px solid transparent}
 .profile-chip b{font-size:13.5px}
@@ -412,8 +500,44 @@ input,select,textarea{font:inherit}
 .tasting-empty p{margin:6px 0 0}
 .tasting-mini{width:54px;height:54px;flex:0 0 54px;border-radius:12px;object-fit:cover;display:block;align-self:center}
 
+/* Fenêtre « Nouvelle dégustation » : nouveau vin ou vin en stock */
+.taste-picker{position:fixed;inset:0;z-index:70;background:rgba(30,16,20,.55);backdrop-filter:blur(3px);display:flex;align-items:flex-start;justify-content:center;padding:5vh 14px 18px;overflow-y:auto}
+.taste-picker[hidden]{display:none}
+.taste-picker-box{width:min(560px,100%);background:#fffdf8;border-radius:22px;box-shadow:0 24px 70px rgba(30,10,18,.45);border:1px solid #eadcc2;padding:20px 22px 22px;animation:tpIn .22s ease}
+@keyframes tpIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.tp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.tp-head h3{margin:0;color:var(--bordeaux);font-size:21px;letter-spacing:-.1px}
+.tp-sub{margin:3px 0 0;color:var(--muted);font-size:13.5px}
+.tp-close{flex:0 0 38px;width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:#f6efe2;color:#6b543a;font-size:16px;display:grid;place-items:center;transition:.15s}
+.tp-close:hover{background:#eadfc8;color:var(--bordeaux)}
+.tp-close:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.tp-tabs{display:flex;gap:6px;background:#f3ecde;border:1px solid var(--line);border-radius:14px;padding:5px;margin-bottom:16px}
+.tp-tab{flex:1;border:0;background:transparent;border-radius:10px;padding:9px 10px;font-weight:800;font-size:13.5px;color:#7a6a55;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.15s;white-space:nowrap}
+.tp-tab:hover{color:var(--bordeaux)}
+.tp-tab.active{background:#fff;color:var(--bordeaux);box-shadow:0 2px 8px rgba(92,18,38,.14)}
+.tp-tab:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.tp-tab span{font-weight:700;color:var(--muted);font-size:12px}
+.tp-pane[hidden]{display:none}
+.tp-lead{margin:0 0 12px}
+.tp-actions{margin-top:6px}
+.tp-actions .btn{width:100%}
+.tp-search{margin-bottom:12px}
+.tp-stock-list{display:flex;flex-direction:column;gap:8px;max-height:min(420px,56vh);overflow-y:auto;padding:2px}
+.tp-wine{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 12px;color:inherit;transition:.15s}
+.tp-wine:hover{border-color:var(--gold);background:#fffaf0;transform:translateY(-1px);box-shadow:0 4px 12px rgba(92,18,38,.08)}
+.tp-wine:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.tp-wine-dot{flex:0 0 40px;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:900;font-size:17px;color:#fff;background:linear-gradient(135deg,#7a1c33,#5c1226)}
+.tp-wine-dot.blanc{background:linear-gradient(135deg,#d9b352,#b58a2a);color:#3d2c06}
+.tp-wine-dot.rose{background:linear-gradient(135deg,#e8979f,#c96b78);color:#4d1218}
+.tp-wine-dot.petillant{background:linear-gradient(135deg,#e0c860,#b89a34);color:#40320a}
+.tp-wine-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tp-wine-main b{color:var(--bordeaux);font-size:15px;line-height:1.25;overflow-wrap:anywhere}
+.tp-wine-vintage{color:var(--muted);font-weight:700;font-size:13px;margin-left:2px}
+.tp-wine-sub{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.tp-wine-go{flex:0 0 auto;font-size:12.5px;font-weight:800;color:#8a6216;white-space:nowrap}
+
 /* Visionneuse de photo (lightbox) */
-.photo-lightbox{position:fixed;inset:0;z-index:60;background:rgba(20,12,8,.86);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px}
+.photo-lightbox{position:fixed;inset:0;z-index:80;background:rgba(20,12,8,.88);backdrop-filter:blur(3px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px}
 .photo-lightbox[hidden]{display:none}
 .photo-lightbox img{max-width:min(94vw,980px);max-height:80vh;border-radius:16px;box-shadow:0 18px 60px rgba(0,0,0,.5);background:#fff}
 .photo-lightbox-x{position:absolute;top:14px;right:14px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:20px;display:grid;place-items:center}
@@ -422,20 +546,40 @@ input,select,textarea{font:inherit}
 body.no-scroll{overflow:hidden}
 
 @media (max-width:520px){
-  .tasting-top{gap:10px}
-  .tasting-wine-field{min-width:0;flex-basis:100%}
+  .new-tasting-btn{font-size:13px;padding:7px 14px 7px 8px}
+  .tasting-current{gap:10px}
+  .tc-wine-dot{flex-basis:40px;width:40px;height:40px;font-size:17px;border-radius:12px}
+  .tasting-current-main b{font-size:16.5px}
+  .tasting-top-row{gap:10px}
   .photo-prev{width:62px;height:62px;flex-basis:62px}
-  .branch-ends{font-size:12px}
+  .step-head{gap:9px}
+  .step-ico{flex-basis:34px;width:34px;height:34px;font-size:17px;border-radius:11px}
+  .step-head h3{font-size:16.5px}
+  .step-head h3 small{font-size:11.5px;flex-basis:100%}
+  .step-score{font-size:14.5px;padding:4px 10px}
+  .profile-card .step-head{flex-wrap:wrap;row-gap:6px}
+  .profile-card .step-head h3{flex:1 1 auto;white-space:nowrap}
+  .profile-kind{font-size:11.5px;padding:4px 10px}
+  .pb-label{font-size:15.5px}
+  .pb-letter{font-size:16px}
+  .pb-knob{transform-box:fill-box;transform-origin:center;transform:scale(1.18)}
   .read{padding:4px 10px;font-size:12px}
+  .read b{font-size:13.5px}
+  .overall-card{padding:18px 18px;gap:14px}
+  .overall-score{font-size:40px}
+  .overall-card .btn-gold{width:100%}
   .tg-head{gap:10px;padding:10px 12px}
   .tg-thumb{flex-basis:40px;width:40px;height:40px;font-size:18px}
   .tg-name{font-size:14.5px}
   .tg-sub{font-size:11.5px}
-  .tg-score{font-size:14px;min-width:44px;padding:7px 8px}
+  .tg-score{font-size:15px;min-width:46px;padding:6px 8px}
   .tg-body{padding:0 10px 10px}
   .tasting-card{padding:10px 12px}
   .tc-actions .btn-danger{margin-left:0}
   .tasting-mini{width:44px;height:44px;flex-basis:44px}
-  .step-head{flex-wrap:wrap}
+  .taste-picker{padding:12px 10px 16px}
+  .taste-picker-box{padding:16px 14px 18px;border-radius:18px}
+  .tp-head h3{font-size:18px}
+  .tp-tab{font-size:12.5px;padding:8px 6px}
+  .tp-wine-go{display:none}
 }
-
