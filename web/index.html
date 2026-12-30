@@ -153,45 +153,63 @@
       </div>
     </section>
 
-    <!-- PLAN LIBRE -->
+    <!-- PLAN LIBRE : vue de dessus + vue de face par mur -->
     <section id="tab-plan" class="tab">
       <div class="card">
         <div class="card-head">
-          <h3>🗺️ Plan de cave libre</h3>
+          <h3>🗺️ Ma cave — vue de dessus & vue de face</h3>
           <span class="muted" id="planSummary"></span>
         </div>
-        <label class="field"><span>Nom de la cave / du casier</span><input id="planName" type="text" placeholder="Ex. Ma cave — couloir"></label>
-        <p class="hint">Canevas **entièrement libre** : ajoutez vos étagères et casiers où vous voulez, déplacez-les, changez leur taille, puis cliquez un emplacement pour y ranger un vin. Tout est sauvegardé automatiquement.</p>
+
+        <div class="plan-topline">
+          <label class="field plan-name-field"><span>Nom de la cave</span><input id="planName" type="text" placeholder="Ex. Ma cave"></label>
+          <label class="field plan-wine-field"><span>🍷 Vin à placer (dans la vue de face)</span><select id="planWine"></select></label>
+        </div>
 
         <div class="editor-toolbar">
-          <button class="btn btn-primary" id="addShelfHBtn" type="button">➕ Étagère horizontale</button>
-          <button class="btn btn-primary" id="addShelfVBtn" type="button">➕ Colonne verticale</button>
-          <button class="btn btn-ghost" id="addCaseBtn" type="button">⬜ Casier libre (1 bouteille)</button>
+          <button class="btn btn-primary" id="addShelfBtn" type="button">➕ Ajouter une étagère</button>
+          <button class="btn btn-ghost" id="addIslandBtn" type="button">➕ Ajouter un îlot central</button>
+          <button class="btn btn-ghost" id="addWallBtn" type="button">🧱 Ajouter un mur</button>
           <button class="btn btn-ghost" id="clearPlanBtn" type="button">🗑️ Tout effacer</button>
         </div>
 
-        <div class="editor-grid">
-          <div>
+        <div class="planner">
+          <div class="view-box">
+            <div class="view-head">
+              <b>🔳 Vue de dessus</b>
+              <span class="hint">La pièce vue du plafond : les 4 murs autour, vos étagères et îlots à l'intérieur.</span>
+            </div>
             <div class="canvas-wrap">
-              <div id="caveCanvas" class="cave-canvas" aria-label="Canevas de la cave"></div>
+              <div id="caveCanvas" class="cave-canvas" aria-label="Vue de dessus de la cave"></div>
               <div id="canvasEmpty" class="canvas-empty" hidden>
                 <div class="canvas-empty-icon">🍾</div>
                 <p><b>Votre cave est vide.</b></p>
-                <p class="hint">Ajoutez une étagère ci-dessus pour commencer à dessiner votre cave.</p>
+                <p class="hint">Ajoutez une étagère, un îlot ou un mur ci-dessus pour commencer.</p>
               </div>
             </div>
-            <p class="hint" id="planHint">Glissez une étagère pour la déplacer. Cliquez un emplacement pour y placer le vin sélectionné (re-cliquez pour le retirer).</p>
+            <p class="hint">Glissez une étagère ou un mur pour les déplacer. Une étagère posée près d'un mur s'y adosse automatiquement ; au centre, elle devient un îlot. Cliquez pour la sélectionner et régler ses étages.</p>
           </div>
+
+          <div class="view-box">
+            <div class="view-head">
+              <b>🧱 Vue de face</b>
+              <span class="hint">Le mur choisi vu de l'intérieur de la cave : étages et bouteilles.</span>
+            </div>
+            <div class="wall-tabs" id="wallTabs" role="tablist" aria-label="Choisir le mur affronté"></div>
+            <div class="elevation-scroll">
+              <div id="elevation" class="elevation"></div>
+            </div>
+            <p class="hint">Cliquez un emplacement pour y ranger le vin sélectionné (re-cliquez pour le retirer). La position le long du mur correspond à la vue de dessus.</p>
+          </div>
+
           <aside class="editor-side">
-            <label class="field"><span>Vin à placer</span><select id="planWine"></select></label>
             <div id="shelfEditor"></div>
-            <h4>Vin → emplacement</h4>
+            <h4>📍 Où est chaque vin ?</h4>
             <div id="planLegend"></div>
           </aside>
         </div>
       </div>
     </section>
-
     <!-- ADD -->
     <section id="tab-add" class="tab">
       <form id="wineForm" class="card form-card">
@@ -242,7 +260,7 @@
 
         <h4>Rangement</h4>
         <label class="field"><span>Emplacement (ex. A1, Casier B2)</span><input id="fLocation" placeholder="A1"></label>
-        <p class="hint">Vous pourrez aussi cliquer sur une case du plan pour y placer ce vin.</p>
+        <p class="hint">Vous pourrez aussi cliquer un emplacement dans la vue de face du plan pour y placer ce vin.</p>
         <label class="field"><span>Notes</span><textarea id="fNotes" rows="3" placeholder="Température de service, occasion prévue…"></textarea></label>
         <div class="actions-row">
           <button class="btn btn-primary big" type="submit">💾 Enregistrer</button>

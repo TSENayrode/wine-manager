@@ -73,21 +73,38 @@ pub struct Cell {
 pub struct Shelf {
     pub id: String,
     #[serde(default)] pub label: String,
-    /// Orientation: "horizontal" (étagère) ou "vertical" (colonne de casiers)
+    /// Orientation vue de dessus : "horizontal" (le long d'un mur du haut/bas) ou "vertical" (le long d'un mur gauche/droite)
     #[serde(default = "default_orientation")] pub orientation: String,
-    /// Position en % dans le canevas carré (0..100)
+    /// Position en % dans le canevas carré (0..100) : x = gauche, y = haut
     #[serde(default)] pub x: f64,
     #[serde(default)] pub y: f64,
-    /// Longueur en % (largeur si horizontal, hauteur si vertical)
+    /// Longueur en % (le long du mur / de l'axe de l'étagère)
     #[serde(default = "default_len")] pub length: f64,
-    /// Nombre d'emplacements (bouteilles) dans cette étagère
+    /// Nombre d'emplacements (places de bouteille) par étage
     #[serde(default = "default_slots")] pub slots: usize,
-    /// Emplacement par index : wine_id ou null
+    /// Nombre d'étages de l'étagère
+    #[serde(default = "default_tiers")] pub tiers: usize,
+    /// Mur auquel l'étagère est adossée : "north", "east", "south", "west", id d'un mur perso, ou "" pour un îlot
+    #[serde(default)] pub wall_id: String,
+    /// Emplacements : index = étage * slots + position (wine_id ou null)
     #[serde(default)] pub slot_wine_ids: Vec<Option<u64>>,
 }
 fn default_orientation() -> String { "horizontal".to_string() }
 fn default_len() -> f64 { 62.0 }
 fn default_slots() -> usize { 4 }
+fn default_tiers() -> usize { 1 }
+
+/// Mur ajouté par l'utilisateur (cloison / mur intérieur). Les 4 murs de la pièce sont implicites.
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Wall {
+    pub id: String,
+    #[serde(default)] pub label: String,
+    /// "horizontal" (le long de l'axe gauche→droite) ou "vertical" (axe haut→bas)
+    #[serde(default = "default_orientation")] pub orientation: String,
+    #[serde(default)] pub x: f64,
+    #[serde(default)] pub y: f64,
+    #[serde(default = "default_len")] pub length: f64,
+}
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct CavePlan {
@@ -96,39 +113,100 @@ pub struct CavePlan {
     #[serde(default)] pub rows: usize,
     #[serde(default)] pub cols: usize,
     #[serde(default)] pub cells: Vec<Cell>,
-    // --- nouveau plan libre ---
+    // --- plan libre : étagères + murs intérieurs ajoutés ---
     #[serde(default)] pub shelves: Vec<Shelf>,
+    #[serde(default)] pub walls: Vec<Wall>,
 }
 impl CavePlan {
     pub fn new(name: &str, _rows: usize, _cols: usize) -> Self {
-        Self { name: name.into(), rows: 0, cols: 0, cells: Vec::new(), shelves: Vec::new() }
+        Self { name: name.into(), rows: 0, cols: 0, cells: Vec::new(), shelves: Vec::new(), walls: Vec::new() }
     }
-    /// Convertit une ancienne grille en étagères (une par ligne) si besoin.
+    /// Convertit une ancienne grille en étagères et normalise murs / étages / emplacements.
     pub fn migrate(&mut self) {
-        if !self.shelves.is_empty() || self.cells.is_empty() { return; }
-        let max_row = self.cells.iter().map(|c| c.row).max().unwrap_or(0);
-        let mut shelves = Vec::new();
-        for r in 0..=max_row {
-            let mut row_cells: Vec<&Cell> = self.cells.iter().filter(|c| c.row == r).collect();
-            row_cells.sort_by_key(|c| c.col);
-            if row_cells.is_empty() { continue; }
-            let n = row_cells.len();
-            let slot_wine_ids = row_cells.iter().map(|c| c.wine_id).collect();
-            shelves.push(Shelf {
-                id: format!("shelf-{}", r + 1),
-                label: format!("Étagère {}", r + 1),
-                orientation: "horizontal".to_string(),
-                x: 8.0,
-                y: 8.0 + (r as f64) * 22.0,
-                length: 84.0,
-                slots: n,
-                slot_wine_ids,
-            });
+        // 1) Ancienne grille (cells/rows/cols) -> étagères (une par ligne), en îlots libres
+        if self.shelves.is_empty() && !self.cells.is_empty() {
+            let max_row = self.cells.iter().map(|c| c.row).max().unwrap_or(0);
+            let mut shelves = Vec::new();
+            for r in 0..=max_row {
+                let mut row_cells: Vec<&Cell> = self.cells.iter().filter(|c| c.row == r).collect();
+                row_cells.sort_by_key(|c| c.col);
+                if row_cells.is_empty() { continue; }
+                shelves.push(Shelf {
+                    id: format!("shelf-{}", r + 1),
+                    label: format!("Étagère {}", r + 1),
+                    orientation: "horizontal".to_string(),
+                    x: 8.0, y: (8 + r * 20).min(70) as f64, length: 84.0,
+                    slots: row_cells.len(), tiers: 1, wall_id: String::new(),
+                    slot_wine_ids: row_cells.iter().map(|c| c.wine_id).collect(),
+                });
+            }
+            self.shelves = shelves;
         }
-        self.shelves = shelves;
         self.cells = Vec::new();
         self.rows = 0; self.cols = 0;
+
+        // 2) Normalisation des murs intérieurs ajoutés
+        let mut seen = std::collections::HashSet::new();
+        self.walls.retain(|w| !w.id.is_empty() && seen.insert(w.id.clone()));
+        for w in self.walls.iter_mut() {
+            if w.label.trim().is_empty() { w.label = "Mur".to_string(); }
+            if w.orientation != "vertical" { w.orientation = "horizontal".to_string(); }
+            w.length = w.length.clamp(8.0, 96.0);
+            w.x = w.x.clamp(0.0, 96.0);
+            w.y = w.y.clamp(0.0, 96.0);
+        }
+
+        // 3) Normalisation des étagères : étages, places, mur, orientation
+        let walls = self.walls.clone();
+        for sh in self.shelves.iter_mut() {
+            if sh.id.is_empty() { sh.id = format!("shelf-{}", next_id()); }
+            if sh.label.trim().is_empty() { sh.label = "Étagère".to_string(); }
+            sh.slots = sh.slots.clamp(1, 12);
+            sh.tiers = sh.tiers.clamp(1, 8);
+            sh.length = sh.length.clamp(8.0, 98.0);
+            sh.x = sh.x.clamp(0.0, 98.0);
+            sh.y = sh.y.clamp(0.0, 98.0);
+            match sh.wall_id.as_str() {
+                "north" | "south" => sh.orientation = "horizontal".to_string(),
+                "east" | "west" => sh.orientation = "vertical".to_string(),
+                "" => { if sh.orientation != "vertical" { sh.orientation = "horizontal".to_string(); } }
+                other => {
+                    if let Some(w) = walls.iter().find(|w| w.id == other) { sh.orientation = w.orientation.clone(); }
+                    else { sh.wall_id = String::new(); }
+                }
+            }
+            let n = sh.slots * sh.tiers;
+            sh.slot_wine_ids.resize(n, None);
+            sh.slot_wine_ids.truncate(n);
+        }
     }
+}
+
+/// Les 4 murs de la pièce (implicites, dessinés autour du canevas).
+pub fn builtin_walls() -> Vec<Wall> {
+    vec![
+        Wall { id: "north".into(), label: "Mur du fond".into(), orientation: "horizontal".into(), x: 0.0, y: 0.0, length: 100.0 },
+        Wall { id: "east".into(), label: "Mur de droite".into(), orientation: "vertical".into(), x: 100.0, y: 0.0, length: 100.0 },
+        Wall { id: "south".into(), label: "Mur de l'entrée".into(), orientation: "horizontal".into(), x: 0.0, y: 100.0, length: 100.0 },
+        Wall { id: "west".into(), label: "Mur de gauche".into(), orientation: "vertical".into(), x: 0.0, y: 0.0, length: 100.0 },
+    ]
+}
+pub fn all_walls(plan: &CavePlan) -> Vec<Wall> {
+    let mut v = builtin_walls();
+    v.extend(plan.walls.iter().cloned());
+    v
+}
+pub fn wall_label(plan: &CavePlan, wall_id: &str) -> String {
+    if wall_id.is_empty() { return "Îlot libre".into(); }
+    all_walls(plan).into_iter().find(|w| w.id == wall_id).map(|w| w.label).unwrap_or_else(|| "Îlot libre".into())
+}
+/// Texte d'emplacement d'un vin dans une étagère : "Mur du fond — Étagère X · étage 2 · place 3".
+pub fn shelf_slot_location(plan: &CavePlan, shelf: &Shelf, index: usize) -> String {
+    let slots = shelf.slots.max(1);
+    let tier = index / slots + 1;
+    let col = index % slots + 1;
+    let prefix = if shelf.wall_id.is_empty() { String::new() } else { format!("{} — ", wall_label(plan, &shelf.wall_id)) };
+    format!("{}{} · étage {} · place {}", prefix, shelf.label, tier, col)
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
@@ -161,17 +239,19 @@ pub fn next_id() -> u64 {
 }
 
 pub fn sample() -> Data {
-    let mut plan = CavePlan::new("Ma cave — plan libre", 0, 0);
+    let mut plan = CavePlan::new("Ma cave", 0, 0);
     plan.shelves = vec![
-        Shelf { id: "shelf-1".into(), label: "Étagère du haut".into(), orientation: "horizontal".into(), x: 8.0, y: 10.0, length: 84.0, slots: 4, slot_wine_ids: vec![Some(1), Some(2), None, None] },
-        Shelf { id: "shelf-2".into(), label: "Étagère du bas".into(), orientation: "horizontal".into(), x: 8.0, y: 52.0, length: 84.0, slots: 4, slot_wine_ids: vec![Some(3), None, Some(4), None] },
+        Shelf { id: "shelf-1".into(), label: "Étagère du fond".into(), orientation: "horizontal".into(), x: 8.0, y: 3.0, length: 46.0, slots: 4, tiers: 3, wall_id: "north".into(),
+            slot_wine_ids: vec![Some(1), None, None, None,  None, Some(2), None, None,  None, None, Some(5), None] },
+        Shelf { id: "shelf-2".into(), label: "Casier de droite".into(), orientation: "vertical".into(), x: 88.0, y: 12.0, length: 34.0, slots: 3, tiers: 2, wall_id: "east".into(),
+            slot_wine_ids: vec![Some(3), None, Some(4),  None, None, None] },
     ];
     let wines = vec![
-        Wine { id: 1, name: "Château Exemple Rouge".into(), producer: "Domaine Exemple".into(), vintage: 2018, region: "Bordeaux".into(), color: "Rouge".into(), grape: "Cabernet Sauvignon".into(), quantity: 3, price: 24.0, apogee_start: 2024, drink_until: 2030, bottle_shape: "bordelaise".into(), location: "Étagère du haut · emplacement 1".into(), notes: "Exemple — remplacez par vos vins.".into() },
-        Wine { id: 2, name: "Pinot Noir Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2020, region: "Bourgogne".into(), color: "Rouge".into(), grape: "Pinot Noir".into(), quantity: 2, price: 38.0, apogee_start: 2024, drink_until: 2028, bottle_shape: "bourgogne".into(), location: "Étagère du haut · emplacement 2".into(), notes: String::new() },
-        Wine { id: 3, name: "Côtes du Rhône Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2019, region: "Rhône".into(), color: "Rouge".into(), grape: "Grenache, Syrah".into(), quantity: 4, price: 18.0, apogee_start: 2023, drink_until: 2027, bottle_shape: "bordelaise".into(), location: "Étagère du bas · emplacement 1".into(), notes: String::new() },
-        Wine { id: 4, name: "Brut Exemple".into(), producer: "Maison Exemple".into(), vintage: 2019, region: "Champagne".into(), color: "Pétillant".into(), grape: "Pinot Noir, Chardonnay".into(), quantity: 1, price: 45.0, apogee_start: 2022, drink_until: 2028, bottle_shape: "champagne".into(), location: "Étagère du bas · emplacement 3".into(), notes: String::new() },
-        Wine { id: 5, name: "Riesling Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2021, region: "Alsace".into(), color: "Blanc".into(), grape: "Riesling".into(), quantity: 2, price: 16.0, apogee_start: 2024, drink_until: 2029, bottle_shape: "alsace".into(), location: String::new(), notes: "Flûte alsacienne — non rangé au départ.".into() },
+        Wine { id: 1, name: "Château Exemple Rouge".into(), producer: "Domaine Exemple".into(), vintage: 2018, region: "Bordeaux".into(), color: "Rouge".into(), grape: "Cabernet Sauvignon".into(), quantity: 3, price: 24.0, apogee_start: 2024, drink_until: 2030, bottle_shape: "bordelaise".into(), location: "Mur du fond — Étagère du fond · étage 1 · place 1".into(), notes: "Exemple — remplacez par vos vins.".into() },
+        Wine { id: 2, name: "Pinot Noir Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2020, region: "Bourgogne".into(), color: "Rouge".into(), grape: "Pinot Noir".into(), quantity: 2, price: 38.0, apogee_start: 2024, drink_until: 2028, bottle_shape: "bourgogne".into(), location: "Mur du fond — Étagère du fond · étage 2 · place 2".into(), notes: String::new() },
+        Wine { id: 3, name: "Côtes du Rhône Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2019, region: "Rhône".into(), color: "Rouge".into(), grape: "Grenache, Syrah".into(), quantity: 4, price: 18.0, apogee_start: 2023, drink_until: 2027, bottle_shape: "bordelaise".into(), location: "Mur de droite — Casier de droite · étage 1 · place 1".into(), notes: String::new() },
+        Wine { id: 4, name: "Brut Exemple".into(), producer: "Maison Exemple".into(), vintage: 2019, region: "Champagne".into(), color: "Pétillant".into(), grape: "Pinot Noir, Chardonnay".into(), quantity: 1, price: 45.0, apogee_start: 2022, drink_until: 2028, bottle_shape: "champagne".into(), location: "Mur de droite — Casier de droite · étage 1 · place 3".into(), notes: String::new() },
+        Wine { id: 5, name: "Riesling Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2021, region: "Alsace".into(), color: "Blanc".into(), grape: "Riesling".into(), quantity: 2, price: 16.0, apogee_start: 2024, drink_until: 2029, bottle_shape: "alsace".into(), location: "Mur du fond — Étagère du fond · étage 3 · place 3".into(), notes: "Flûte alsacienne — exemple de forme de bouteille.".into() },
     ];
     Data { wines, tastings: vec![], plan: CavePlanData { plan } }
 }

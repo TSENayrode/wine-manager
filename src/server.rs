@@ -1,6 +1,6 @@
 
 use crate::model::*;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::net::TcpListener;
 use tiny_http::{Header, Method, Response, Server};
 
@@ -176,21 +176,31 @@ fn api_update_plan(body: &str) -> String {
     let mut d = load();
     if let Ok(mut plan) = serde_json::from_value::<CavePlan>(v["plan"].clone()) {
         plan.migrate();
+        // vins rangés dans l'ancien plan : ceux qui ne le sont plus perdent leur emplacement
+        let mut prev_placed: Vec<u64> = Vec::new();
+        for sh in &d.plan.plan.shelves { for wid in sh.slot_wine_ids.iter().flatten() { prev_placed.push(*wid); } }
+        for c in &d.plan.plan.cells { if let Some(wid) = c.wine_id { prev_placed.push(wid); } }
         d.plan.plan = plan;
-        // sync wine locations from shelves + legacy cells
+        // sync wine locations from shelves (mur + étagère + étage + place) + legacy cells
         let shelves = d.plan.plan.shelves.clone();
+        let mut now_placed: Vec<u64> = Vec::new();
         for sh in &shelves {
             for (i, wid_opt) in sh.slot_wine_ids.iter().enumerate() {
                 let Some(wid) = wid_opt else { continue };
-                let loc = format!("{} · emplacement {}", sh.label, i + 1);
+                now_placed.push(*wid);
+                let loc = shelf_slot_location(&d.plan.plan, sh, i);
                 if let Some(w) = d.wines.iter_mut().find(|w| w.id == *wid) { w.location = loc; }
             }
         }
         let cells = d.plan.plan.cells.clone();
         for cell in &cells {
             if let Some(wid) = cell.wine_id {
+                now_placed.push(wid);
                 if let Some(w) = d.wines.iter_mut().find(|w| w.id == wid) { w.location = cell.label.clone(); }
             }
+        }
+        for w in d.wines.iter_mut() {
+            if prev_placed.contains(&w.id) && !now_placed.contains(&w.id) { w.location.clear(); }
         }
         save(&d);
         ok("Plan sauvegardé ✓")

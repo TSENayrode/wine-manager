@@ -17,7 +17,8 @@ function wineStatus(w) {
 function isUrgent(w){ return wineStatus(w).urgent; }
 function colorClass(c){ return {Rouge:"rouge",Blanc:"blanc","Rosé":"rose","Pétillant":"petillant"}[c] || "rouge"; }
 function colorHex(c){ return {Rouge:"#8a1c34",Blanc:"#e9c46a","Rosé":"#dd7f8a","Pétillant":"#e3c94f"}[c] || "#8a1c34"; }
-// ---- Formes de bouteilles par région (silhouettes SVG) ----
+// ---- Bouteilles par région : silhouettes SVG soignées ----
+const SHAPE_NAMES = { alsace:"Flûte alsacienne", bordelaise:"Bordelaise", bourgogne:"Bourgogne", champagne:"Champagne", provence:"Provençale", flute:"Flûte italienne" };
 function shapeForWine(w){
   const manual = (w.bottle_shape || "").toLowerCase().trim();
   const shapes = ["alsace","bordelaise","bourgogne","champagne","provence","flute"];
@@ -25,39 +26,100 @@ function shapeForWine(w){
   const r = ((w.region||"") + " " + (w.name||"")).toLowerCase();
   if (/(alsace|riesling|gewurz|pinot gris|muscat)/.test(r)) return "alsace";
   if (/champagne|crémant|cremant|pétillant|petillant/.test(r) || w.color === "Pétillant") return "champagne";
-  if (/(bourgogne|côte de nuits|cote de nuits|beaujolais|pinot noir|mersault|volnay|pommard|gevrey|chablis)/.test(r)) return "bourgogne";
+  if (/(bourgogne|côte de nuits|cote de nuits|beaujolais|pinot noir|mersault|meursault|volnay|pommard|gevrey|chablis)/.test(r)) return "bourgogne";
   if (/(provence|rosé de|bandol|côtes de provence)/.test(r) || w.color === "Rosé") return "provence";
   if (/(italie|piémont|piemont|toscane|venetie|venise|chianti|barolo|sicile|puglia)/.test(r)) return "flute";
   return "bordelaise";
 }
+let _bottleUid = 0;
 function bottleSVG(w, hPx){
   const shape = shapeForWine(w);
-  const h = hPx || 96;
-  const glass = {Rouge:"#571226",Blanc:"#c9a24d","Rosé":"#dd7f8a","Pétillant":"#d9b45f"}[w.color] || "#571226";
-  const capsule = "#c8a55c";
-  // viewBox 0 0 40 120 ; silhouettes simplifiées mais caractéristiques
-  const paths = {
-    bordelaise: { body:"M14 6 h12 v26 c0 8 6 12 6 22 v56 a6 6 0 0 1 -6 6 H14 a6 6 0 0 1 -6 -6 V54 c0 -10 6 -14 6 -22 Z", neckW:12 },
-    bourgogne:  { body:"M15 6 h10 v20 c0 14 11 20 11 34 v50 a6 6 0 0 1 -6 6 H10 a6 6 0 0 1 -6 -6 V60 c0 -14 11 -20 11 -34 Z", neckW:10 },
-    alsace:     { body:"M16 4 h8 v52 c0 10 3 14 3 24 v30 a6 6 0 0 1 -6 6 h-2 a6 6 0 0 1 -6 -6 V80 c0 -10 3 -14 3 -24 Z", neckW:8 },
-    champagne:  { body:"M13 8 h14 v20 c0 10 8 14 8 26 v56 a6 6 0 0 1 -6 6 H11 a6 6 0 0 1 -6 -6 V54 c0 -12 8 -16 8 -26 Z", neckW:14 },
-    provence:   { body:"M15 6 h10 v24 c0 10 9 14 9 26 v54 a6 6 0 0 1 -6 6 H12 a6 6 0 0 1 -6 -6 V56 c0 -12 9 -16 9 -26 Z", neckW:10 },
-    flute:      { body:"M16 4 h8 v44 c0 12 4 16 4 28 v34 a6 6 0 0 1 -6 6 h-4 a6 6 0 0 1 -6 -6 V76 c0 -12 4 -16 4 -28 Z", neckW:8 },
+  const h = Math.max(24, Math.round(hPx || 96));
+  const vbW = 44, vbH = 132;
+  const wpx = Math.round(h * vbW / vbH);
+  const uid = "bt" + (++_bottleUid);
+  const pal = {
+    Rouge:       { glass:"#5c1327", dark:"#360a17", light:"#93304a", shine:"#ffffff" },
+    Blanc:       { glass:"#c9a24d", dark:"#8d6a28", light:"#f0d68c", shine:"#fffbea" },
+    "Rosé":      { glass:"#dc8590", dark:"#a45a66", light:"#f7bfc6", shine:"#ffffff" },
+    "Pétillant": { glass:"#d3ad52", dark:"#91712b", light:"#f5de93", shine:"#fffdf0" },
+  }[w.color] || { glass:"#5c1327", dark:"#360a17", light:"#93304a", shine:"#ffffff" };
+  // Silhouettes dans un viewBox 44 × 132 (axe central x = 22). Chaque forme a son col, ses épaules et son étiquette.
+  const shapes = {
+    // Flûte alsacienne : très élancée, long col fin, épaules douces, corps étroit et haut
+    alsace: {
+      body: "M18 20 V46 C18 58 11.6 63 11.6 80 V121 C11.6 126 15 129.2 19.8 129.2 H24.2 C29 129.2 32.4 126 32.4 121 V80 C32.4 63 26 58 26 46 V20 Z",
+      neckW: 8, capH: 18, lipW: 9.6,
+      label: { x:15.4, y:94, w:13.2, h:24 },
+      shine: "M14.7 83 C14.1 95 14.1 109 14.9 120",
+    },
+    // Bordelaise : épaules hautes et nettes, côtés droits, col moyen
+    bordelaise: {
+      body: "M17.5 22 V39 C17.5 44 9.6 45.5 9.6 56 V121 C9.6 125.6 12.8 129 17.4 129 H26.6 C31.2 129 34.4 125.6 34.4 121 V56 C34.4 45.5 26.5 44 26.5 39 V22 Z",
+      neckW: 9, capH: 20, lipW: 10.6,
+      label: { x:12.6, y:76, w:18.8, h:30 },
+      shine: "M12.7 60 C12.3 76 12.3 100 12.9 118",
+    },
+    // Bourgogne : épaules en pente douce, corps large et arrondi
+    bourgogne: {
+      body: "M17.8 20 V32 C17.8 47 7.6 52 7.6 74 V120 C7.6 125.4 11.4 129 16.8 129 H27.2 C32.6 129 36.4 125.4 36.4 120 V74 C36.4 52 26.2 47 26.2 32 V20 Z",
+      neckW: 8.4, capH: 17, lipW: 10,
+      label: { x:12.2, y:80, w:19.6, h:28 },
+      shine: "M11 76 C10.4 90 10.4 106 11.2 120",
+    },
+    // Champagne : col large, épaules larges, coffre puissant, longue capsule
+    champagne: {
+      body: "M16.9 22 V38 C16.9 48 7.4 51 7.4 66 V119 C7.4 125 11.4 129 17.4 129 H26.6 C32.6 129 36.6 125 36.6 119 V66 C36.6 51 27.1 48 27.1 38 V22 Z",
+      neckW: 10.2, capH: 22, lipW: 12,
+      label: { x:12.4, y:80, w:19.2, h:26 },
+      shine: "M10.8 68 C10.2 84 10.2 102 10.8 118",
+      extra: '<path d="M16.9 40 C18 43 26 43 27.1 40" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="1"/>',
+    },
+    // Provençale : silhouette fine, épaules tombantes, corps légèrement fuselé vers le bas
+    provence: {
+      body: "M17.7 20 V40 C17.7 51 10.4 57 10.4 74 C10.4 92 13.4 108 13.8 121 C14 125.6 16.8 129 20.4 129 H23.6 C27.2 129 30 125.6 30.2 121 C30.6 108 33.6 92 33.6 74 C33.6 57 26.3 51 26.3 40 V20 Z",
+      neckW: 8.6, capH: 18, lipW: 10.2,
+      label: { x:15, y:88, w:14, h:24 },
+      shine: "M13.6 77 C13.2 91 14.6 106 15.6 118",
+    },
+    // Flûte italienne : proche de l'alsacienne mais col plus court, épaules plus marquées, étiquette plus large
+    flute: {
+      body: "M17.9 20 V33 C17.9 43 11.4 46 11.4 58 V120 C11.4 125.4 15 129 20.2 129 H23.8 C29 129 32.6 125.4 32.6 120 V58 C32.6 46 26.1 43 26.1 33 V20 Z",
+      neckW: 8.2, capH: 15, lipW: 9.8,
+      label: { x:14.6, y:82, w:14.8, h:30 },
+      shine: "M14.4 61 C13.8 77 13.8 101 14.4 118",
+      extra: '<rect x="17.9" y="16.2" width="8.2" height="2.2" fill="#f7efdc" opacity=".85"/>',
+    },
   };
-  const p = paths[shape] || paths.bordelaise;
-  const neckX = 20 - p.neckW/2;
-  const isFlute = shape === "alsace" || shape === "flute";
-  const labelY = isFlute ? 72 : 62, labelH = isFlute ? 26 : 34;
-  const wpx = Math.round(h * 40/120);
-  return '<svg class="bottle-svg" width="'+wpx+'" height="'+h+'" viewBox="0 0 40 120" role="img" aria-label="Bouteille '+(shape)+'">'
-    + '<rect x="'+neckX+'" y="2" width="'+p.neckW+'" height="12" rx="3" fill="'+capsule+'"/>'
-    + '<path d="'+p.body+'" fill="'+glass+'" stroke="rgba(0,0,0,.28)" stroke-width="1.2"/>'
-    + '<rect class="lbl-rect" x="11" y="'+labelY+'" width="18" height="'+labelH+'" rx="2.5"/>'
-    + '<circle cx="20" cy="'+(labelY+9)+'" r="3.2" fill="none" stroke="#571226" stroke-width="1.4"/>'
-    + '<rect class="lbl-line" x="15" y="'+(labelY+16)+'" width="10" height="1.8"/>'
-    + '<rect class="lbl-line" x="16.5" y="'+(labelY+21)+'" width="7" height="1.8"/>'
-    + '<path d="M12 40 Q10 70 12 104" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="2.4" stroke-linecap="round"/>'
+  const s = shapes[shape] || shapes.bordelaise;
+  const nkX = 22 - s.neckW / 2;
+  const lx = s.lipW / 2;
+  const L = s.label;
+  const emY = L.y + L.h * 0.34, emR = Math.min(2.7, L.w * 0.17);
+  const l1y = L.y + L.h * 0.62, l2y = L.y + L.h * 0.77;
+  const svg = '<svg class="bottle-svg" width="' + wpx + '" height="' + h + '" viewBox="0 0 44 132" role="img" aria-label="Bouteille — ' + SHAPE_NAMES[shape] + '">'
+    + '<defs>'
+    + '<linearGradient id="' + uid + 'g" x1="0" y1="0" x2="1" y2="0">'
+    +   '<stop offset="0" stop-color="' + pal.dark + '"/><stop offset=".22" stop-color="' + pal.glass + '"/><stop offset=".4" stop-color="' + pal.light + '"/><stop offset=".72" stop-color="' + pal.glass + '"/><stop offset="1" stop-color="' + pal.dark + '"/>'
+    + '</linearGradient>'
+    + '<linearGradient id="' + uid + 'c" x1="0" y1="0" x2="1" y2="0">'
+    +   '<stop offset="0" stop-color="#9a7430"/><stop offset=".35" stop-color="#e6c987"/><stop offset=".6" stop-color="#c8a55c"/><stop offset="1" stop-color="#8a6626"/>'
+    + '</linearGradient>'
+    + '</defs>'
+    + '<path d="' + s.body + '" fill="url(#' + uid + 'g)" stroke="' + pal.dark + '" stroke-opacity=".6" stroke-width="1"/>'
+    + (s.extra || "")
+    + '<rect x="' + (22 - lx + 0.9) + '" y="4" width="' + (s.lipW - 1.8) + '" height="3.6" rx="1.2" fill="url(#' + uid + 'c)"/>'
+    + '<rect x="' + nkX + '" y="6.4" width="' + s.neckW + '" height="' + s.capH + '" rx="1.3" fill="url(#' + uid + 'c)"/>'
+    + '<rect x="' + nkX + '" y="' + (6.4 + s.capH - 2.8) + '" width="' + s.neckW + '" height="2.8" fill="rgba(0,0,0,.22)"/>'
+    + '<path d="' + s.shine + '" fill="none" stroke="' + pal.shine + '" stroke-opacity=".32" stroke-width="1.7" stroke-linecap="round"/>'
+    + '<g>'
+    +   '<rect x="' + L.x + '" y="' + L.y + '" width="' + L.w + '" height="' + L.h + '" rx="1.7" fill="#f8f0dd" stroke="#c8a55c" stroke-width=".9"/>'
+    +   '<rect x="' + (L.x + 1.2) + '" y="' + (L.y + 1.2) + '" width="' + (L.w - 2.4) + '" height="' + (L.h - 2.4) + '" rx=".9" fill="none" stroke="#dcc9a3" stroke-width=".55"/>'
+    +   '<circle cx="22" cy="' + emY.toFixed(2) + '" r="' + emR.toFixed(2) + '" fill="none" stroke="#7a1e32" stroke-width="1.1"/>'
+    +   '<path d="M' + (22 - L.w * 0.24).toFixed(2) + ' ' + l1y.toFixed(2) + ' H' + (22 + L.w * 0.24).toFixed(2) + ' M' + (22 - L.w * 0.15).toFixed(2) + ' ' + l2y.toFixed(2) + ' H' + (22 + L.w * 0.15).toFixed(2) + '" fill="none" stroke="#9a8b74" stroke-width="1.15" stroke-linecap="round"/>'
+    + '</g>'
     + '</svg>';
+  return svg;
 }
 function esc(s){ return String(s ?? "").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 function overall(t){ return Math.min(10, Math.max(0, t.visual*0.20 + t.nose*0.35 + t.palate*0.45)); }
@@ -99,6 +161,7 @@ function setTab(tab){
   $("#pageTitle").textContent = pair[0];
   $("#pageSub").textContent = pair[1];
   $("#sidebar").classList.remove("open");
+  try{ if (history.replaceState) history.replaceState(null, "", "#" + tab); }catch(e){}
   window.scrollTo({top:0, behavior:"smooth"});
 }
 function renderAll(){
@@ -210,145 +273,431 @@ function syncPlanWineOptions(){
   if (state.wines.some(w=>String(w.id)===cur)) sel.value = cur;
 }
 let selectedShelfId = null;
+let selectedWallId = null;
+let activeWall = "north"; // onglet de la vue de face : north/east/south/west, id de mur perso, ou "islands"
 let planDirty = false;
 function clonePlan(p){ return JSON.parse(JSON.stringify(p)); }
-function ensureShelves(){
-  if (!state.plan) state.plan = { name: "Ma cave — plan libre", rows: 0, cols: 0, cells: [], shelves: [] };
-  if (!Array.isArray(state.plan.shelves)) state.plan.shelves = [];
-  state.plan.shelves.forEach(sh=>{
-    if (!sh.orientation) sh.orientation = "horizontal";
-    if (typeof sh.x !== "number") sh.x = 8;
-    if (typeof sh.y !== "number") sh.y = 10;
-    if (typeof sh.length !== "number" || sh.length <= 5) sh.length = 62;
-    if (!Number.isInteger(sh.slots) || sh.slots < 1) sh.slots = (sh.slot_wine_ids||[]).length || 4;
-    if (!Array.isArray(sh.slot_wine_ids)) sh.slot_wine_ids = [];
-    while (sh.slot_wine_ids.length < sh.slots) sh.slot_wine_ids.push(null);
-    sh.slot_wine_ids.length = sh.slots;
-    if (!sh.id) sh.id = "shelf-" + Math.random().toString(36).slice(2,9);
-    if (!sh.label) sh.label = "Étagère";
-  });
+const BUILTIN_WALLS = [
+  { id: "north", label: "Mur du fond", orientation: "horizontal" },
+  { id: "east", label: "Mur de droite", orientation: "vertical" },
+  { id: "south", label: "Mur de l'entrée", orientation: "horizontal" },
+  { id: "west", label: "Mur de gauche", orientation: "vertical" },
+];
+const BUILTIN_WALL_IDS = BUILTIN_WALLS.map(w => w.id);
+function clamp(v,a,b){ return Math.min(b, Math.max(a, v)); }
+function builtinWall(id){ return BUILTIN_WALLS.find(w => w.id === id) || null; }
+function wallById(id){
+  const b = builtinWall(id); if (b) return Object.assign({ builtin: true }, b);
+  const w = (state.plan?.walls || []).find(x => x.id === id);
+  return w ? Object.assign({ builtin: false }, w) : null;
 }
-function shelfLocationLabel(sh, i){ return (sh.label || "Étagère") + " · emplacement " + (i+1); }
+function allWalls(){ return BUILTIN_WALLS.concat(state.plan?.walls || []); }
+function wallName(id){ const w = wallById(id); return w ? w.label : "Îlot libre"; }
+function wallAxis(wallId){ const w = wallById(wallId); return w ? w.orientation : "horizontal"; }
+function shelfAxis(sh){ return sh.wall_id ? wallAxis(sh.wall_id) : (sh.orientation === "vertical" ? "vertical" : "horizontal"); }
+function ensurePlan(){
+  if (!state.plan) state.plan = { name: "Ma cave", rows: 0, cols: 0, cells: [], shelves: [], walls: [] };
+  const p = state.plan;
+  if (!Array.isArray(p.shelves)) p.shelves = [];
+  if (!Array.isArray(p.walls)) p.walls = [];
+  p.walls.forEach(w=>{
+    if (!w.id) w.id = "wall-" + Math.random().toString(36).slice(2,8);
+    if (!w.label) w.label = "Mur";
+    if (w.orientation !== "vertical") w.orientation = "horizontal";
+    if (typeof w.length !== "number") w.length = 40;
+    if (typeof w.x !== "number") w.x = 30;
+    if (typeof w.y !== "number") w.y = 45;
+  });
+  p.shelves.forEach(sh=>{
+    if (!sh.id) sh.id = "shelf-" + Math.random().toString(36).slice(2,8);
+    if (!sh.label) sh.label = "Étagère";
+    if (sh.wall_id === undefined || sh.wall_id === null) sh.wall_id = "";
+    if (!Number.isInteger(sh.tiers) || sh.tiers < 1) sh.tiers = 1;
+    if (!Number.isInteger(sh.slots) || sh.slots < 1) sh.slots = (sh.slot_wine_ids||[]).length || 4;
+    sh.tiers = clamp(sh.tiers, 1, 8); sh.slots = clamp(sh.slots, 1, 12);
+    if (typeof sh.length !== "number") sh.length = 40;
+    if (typeof sh.x !== "number") sh.x = 10;
+    if (typeof sh.y !== "number") sh.y = 10;
+    if (BUILTIN_WALL_IDS.includes(sh.wall_id)) sh.orientation = wallAxis(sh.wall_id);
+    else if (sh.wall_id) { const w = wallById(sh.wall_id); if (w) sh.orientation = w.orientation; else sh.wall_id = ""; }
+    if (!Array.isArray(sh.slot_wine_ids)) sh.slot_wine_ids = [];
+    const n = sh.slots * sh.tiers;
+    while (sh.slot_wine_ids.length < n) sh.slot_wine_ids.push(null);
+    sh.slot_wine_ids.length = n;
+  });
+  if (activeWall !== "islands" && !wallById(activeWall)) activeWall = "north";
+  if (selectedShelfId && !p.shelves.some(s=>s.id===selectedShelfId)) selectedShelfId = null;
+  if (selectedWallId && !p.walls.some(w=>w.id===selectedWallId)) selectedWallId = null;
+}
+function shelfLocationLabel(sh, i){
+  const slots = Math.max(1, sh.slots);
+  const tier = Math.floor(i / slots) + 1, col = (i % slots) + 1;
+  return (sh.label || "Étagère") + " · étage " + tier + " · place " + col;
+}
 function allPlacedWineIds(){
   const s = new Set();
   (state.plan?.shelves||[]).forEach(sh=> (sh.slot_wine_ids||[]).forEach(id=>{ if(id) s.add(id); }));
-  (state.plan?.cells||[]).forEach(c=>{ if(c.wine_id) s.add(c.wine_id); });
   return s;
 }
-function renderPlan(){
-  ensureShelves();
-  const nameEl = $("#planName"); if (nameEl) nameEl.value = state.plan.name || "";
-  const canvas = $("#caveCanvas");
-  const empty = $("#canvasEmpty");
-  if (!canvas) return;
-  const shelves = state.plan.shelves || [];
-  if (empty) empty.hidden = shelves.length > 0;
+function shelfFilledCount(sh){ return (sh.slot_wine_ids||[]).filter(Boolean).length; }
+function shelfCapacity(sh){ return (sh.tiers||1) * (sh.slots||1); }
+function slotWine(sh, tier, col){
+  const wid = (sh.slot_wine_ids||[])[tier * sh.slots + col];
+  return wid ? (state.wines.find(x=>x.id===wid) || null) : null;
+}
+
+// ============ VUE DE DESSUS ============
+function renderTopView(){
+  const canvas = $("#caveCanvas"); if (!canvas) return;
   canvas.innerHTML = "";
-  shelves.forEach(sh=>{
+  ["north","east","south","west"].forEach(id=>{ const w = document.createElement("div"); w.className = "room-wall " + id; canvas.appendChild(w); });
+  [["north","Mur du fond"],["south","Mur de l'entrée"],["east","Mur de droite"],["west","Mur de gauche"]].forEach(([id,txt])=>{
+    const l = document.createElement("span"); l.className = "room-label " + id; l.textContent = txt; canvas.appendChild(l);
+  });
+  // murs intérieurs ajoutés
+  (state.plan.walls||[]).forEach(w=>{
+    const vert = w.orientation === "vertical";
     const el = document.createElement("div");
-    el.className = "shelf-el" + (sh.id === selectedShelfId ? " selected" : "");
-    el.dataset.shelfId = sh.id;
-    const vert = sh.orientation === "vertical";
-    el.style.left = sh.x + "%";
-    el.style.top = sh.y + "%";
-    if (vert){ el.style.width = "12px"; el.style.height = sh.length + "%"; }
-    else { el.style.width = sh.length + "%"; el.style.height = "12px"; }
-    const handle = document.createElement("div");
-    handle.className = "shelf-handle" + (vert ? " vertical" : "");
-    handle.textContent = "⠿ " + (sh.label || "Étagère");
-    handle.title = "Glisser pour déplacer";
-    el.appendChild(handle);
-    const bar = document.createElement("div");
-    bar.className = "shelf-bar" + (vert ? " vertical" : "");
-    el.appendChild(bar);
-    const slots = document.createElement("div");
-    slots.className = "shelf-slots " + (vert ? "vertical" : "horizontal");
-    for (let i=0;i<sh.slots;i++){
-      const wid = sh.slot_wine_ids[i];
-      const w = wid ? state.wines.find(x=>x.id===wid) : null;
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "slot" + (w ? " filled " + colorClass(w.color) : "") + (vert ? "" : " laid");
-      b.dataset.shelfId = sh.id; b.dataset.slotIndex = String(i);
-      b.textContent = w ? String(w.vintage).slice(2) : "+";
-      b.title = w ? (w.name + " " + w.vintage + " — cliquer pour retirer") : ("Placer le vin sélectionné ici (" + shelfLocationLabel(sh,i) + ")");
-      slots.appendChild(b);
-    }
-    el.appendChild(slots);
-    const rh = document.createElement("div");
-    rh.className = "resize-handle " + (vert ? "vertical" : "horizontal");
-    rh.title = vert ? "Glisser pour changer la hauteur" : "Glisser pour changer la longueur";
-    el.appendChild(rh);
+    el.className = "wall-el " + (vert ? "vertical" : "horizontal") + (w.id === selectedWallId ? " selected" : "");
+    el.dataset.wallId = w.id;
+    el.style.left = w.x + "%"; el.style.top = w.y + "%";
+    if (vert){ el.style.width = "16px"; el.style.height = w.length + "%"; }
+    else { el.style.width = w.length + "%"; el.style.height = "16px"; }
+    const tag = document.createElement("span"); tag.className = "wall-tag" + (w.y < 9 ? " below" : ""); tag.textContent = "🧱 " + w.label; el.appendChild(tag);
+    const rh = document.createElement("span"); rh.className = "resize-handle " + (vert ? "vertical" : "horizontal"); rh.title = "Glisser pour allonger le mur"; el.appendChild(rh);
+    el.addEventListener("pointerdown", (ev)=>{
+      if (ev.target.classList.contains("resize-handle")) return;
+      selectedWallId = w.id; selectedShelfId = null; activeWall = w.id;
+      renderPlan(); beginTopDrag(ev, "wall", w.id);
+    });
+    rh.addEventListener("pointerdown", (ev)=>{ ev.stopPropagation(); selectedWallId = w.id; beginTopDrag(ev, "wallresize", w.id, rh); });
     canvas.appendChild(el);
   });
-  canvas.querySelectorAll(".slot").forEach(btn=>{
-    btn.addEventListener("click", async (ev)=>{
-      ev.stopPropagation();
-      const sid = btn.dataset.shelfId, i = Number(btn.dataset.slotIndex);
-      const sel = Number(($("#planWine")||{}).value || 0);
-      const sh = state.plan.shelves.find(x=>x.id===sid);
-      if (!sh) return;
-      if (sh.slot_wine_ids[i]){ sh.slot_wine_ids[i] = null; }
-      else {
-        if (!sel){ toast("Sélectionnez d’abord un vin à placer", true); return; }
-        state.plan.shelves.forEach(s2=>{ s2.slot_wine_ids = s2.slot_wine_ids.map(v=> v===sel ? null : v); });
-        sh.slot_wine_ids[i] = sel;
-      }
-      selectedShelfId = sid;
-      await persistPlan("Emplacement mis à jour 📍");
+  // étagères
+  (state.plan.shelves||[]).forEach(sh=>{
+    const vert = shelfAxis(sh) === "vertical";
+    const el = document.createElement("div");
+    el.className = "shelf-el " + (vert ? "vertical" : "horizontal") + (sh.id === selectedShelfId ? " selected" : "") + (sh.wall_id ? "" : " island");
+    el.dataset.shelfId = sh.id;
+    el.style.left = sh.x + "%"; el.style.top = sh.y + "%";
+    if (vert){ el.style.width = "18px"; el.style.height = sh.length + "%"; }
+    else { el.style.width = sh.length + "%"; el.style.height = "18px"; }
+    const bar = document.createElement("div"); bar.className = "shelf-bar";
+    if (!vert){
+      const cnt = document.createElement("span"); cnt.className = "shelf-count"; cnt.textContent = shelfFilledCount(sh) + "/" + shelfCapacity(sh);
+      bar.appendChild(cnt);
+    }
+    el.appendChild(bar);
+    const tag = document.createElement("span"); tag.className = "shelf-tag" + (sh.y < 9 ? " below" : "");
+    const filled = shelfFilledCount(sh);
+    tag.textContent = "⠿ " + sh.label + " · " + sh.tiers + " ét. × " + sh.slots + (vert ? " · " + filled + "/" + shelfCapacity(sh) : "");
+    el.appendChild(tag);
+    const rh = document.createElement("span"); rh.className = "resize-handle " + (vert ? "vertical" : "horizontal"); rh.title = vert ? "Glisser pour changer la longueur" : "Glisser pour changer la longueur"; el.appendChild(rh);
+    el.addEventListener("pointerdown", (ev)=>{
+      if (ev.target.classList.contains("resize-handle")) return;
+      selectedShelfId = sh.id; selectedWallId = null; activeWall = sh.wall_id || "islands";
+      renderPlan(); beginTopDrag(ev, "shelf", sh.id);
     });
+    rh.addEventListener("pointerdown", (ev)=>{ ev.stopPropagation(); selectedShelfId = sh.id; selectedWallId = null; beginTopDrag(ev, "shelfresize", sh.id, rh); });
+    canvas.appendChild(el);
   });
+  const empty = $("#canvasEmpty"); if (empty) empty.hidden = ((state.plan.shelves||[]).length + (state.plan.walls||[]).length) > 0;
+}
+function beginTopDrag(ev, kind, id, handleEl){
+  ev.preventDefault();
+  const canvas = $("#caveCanvas"); if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const shelf = kind.startsWith("shelf") ? state.plan.shelves.find(s=>s.id===id) : null;
+  const wall = kind.startsWith("wall") ? state.plan.walls.find(w=>w.id===id) : null;
+  if (!shelf && !wall) return;
+  const start = shelf
+    ? { sx: ev.clientX, sy: ev.clientY, x: shelf.x, y: shelf.y, len: shelf.length }
+    : { sx: ev.clientX, sy: ev.clientY, x: wall.x, y: wall.y, len: wall.length };
+  const target = (handleEl ? handleEl.parentElement : (ev.currentTarget || canvas));
+  try{ target.setPointerCapture(ev.pointerId); }catch(e){}
+  canvas.classList.add("dragging");
+  let moved = false;
+  const thX = rect.width, thY = rect.height;
+  function move(e){
+    const dx = (e.clientX - start.sx) / thX * 100, dy = (e.clientY - start.sy) / thY * 100;
+    if (Math.abs(e.clientX - start.sx) + Math.abs(e.clientY - start.sy) > 3) moved = true;
+    if (!moved) return;
+    if (shelf){
+      const vert = shelfAxis(shelf) === "vertical";
+      if (kind === "shelfresize"){
+        shelf.length = clamp(start.len + (vert ? dy : dx), 12, Math.max(12, 97 - (vert ? start.y : start.x)));
+      } else {
+        shelf.x = clamp(start.x + dx, 1, vert ? 95 : 96 - shelf.length);
+        shelf.y = clamp(start.y + dy, 1, vert ? 96 - shelf.length : 96);
+      }
+    } else if (wall){
+      const vert = wall.orientation === "vertical";
+      if (kind === "wallresize"){
+        wall.length = clamp(start.len + (vert ? dy : dx), 10, 96);
+      } else {
+        wall.x = clamp(start.x + dx, 0, vert ? 94 : 96 - wall.length);
+        wall.y = clamp(start.y + dy, 0, vert ? 96 - wall.length : 94);
+      }
+    }
+    drawTopPositions();
+  }
+  function up(e){
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    canvas.classList.remove("dragging");
+    if (!moved) return;
+    if (shelf && kind === "shelf"){
+      snapShelfAfterDrag(shelf);
+      avoidOverlapOnWall(shelf);
+      activeWall = shelf.wall_id || "islands";
+    }
+    persistPlan("Disposition sauvegardée ✓");
+  }
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+}
+function drawTopPositions(){
+  const canvas = $("#caveCanvas"); if (!canvas) return;
   canvas.querySelectorAll(".shelf-el").forEach(el=>{
-    const sid = el.dataset.shelfId;
-    const bar = el.querySelector(".shelf-bar");
-    const handle = el.querySelector(".shelf-handle");
-    if (bar) attachDrag(bar, el, sid, "move");
-    if (handle) attachDrag(handle, el, sid, "move");
-    const rh = el.querySelector(".resize-handle");
-    if (rh) attachDrag(rh, el, sid, "resize");
-    el.addEventListener("pointerdown", ()=>{ selectedShelfId = sid; renderShelfEditor(); });
+    const sh = state.plan.shelves.find(s=>s.id===el.dataset.shelfId); if (!sh) return;
+    el.style.left = sh.x + "%"; el.style.top = sh.y + "%";
+    if (shelfAxis(sh) === "vertical"){ el.style.width = "18px"; el.style.height = sh.length + "%"; }
+    else { el.style.width = sh.length + "%"; el.style.height = "18px"; }
   });
+  canvas.querySelectorAll(".wall-el").forEach(el=>{
+    const w = state.plan.walls.find(x=>x.id===el.dataset.wallId); if (!w) return;
+    el.style.left = w.x + "%"; el.style.top = w.y + "%";
+    if (w.orientation === "vertical"){ el.style.width = "16px"; el.style.height = w.length + "%"; }
+    else { el.style.width = w.length + "%"; el.style.height = "16px"; }
+  });
+}
+// Après un dépôt : adosse l'étagère au mur le plus proche, sinon elle devient un îlot.
+function snapShelfAfterDrag(sh){
+  const canvas = $("#caveCanvas"); if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const axis = shelfAxis(sh);
+  const wpx = axis === "vertical" ? 18 : sh.length / 100 * rect.width;
+  const hpx = axis === "vertical" ? sh.length / 100 * rect.height : 18;
+  const left = sh.x / 100 * rect.width, top = sh.y / 100 * rect.height;
+  const right = left + wpx, bottom = top + hpx;
+  const cx = left + wpx / 2, cy = top + hpx / 2;
+  // distance entre le bord de l'étagère et chaque mur (0 = contact) : une étagère longue peut ainsi atteindre n'importe quel mur
+  const dists = [ ["north", top], ["south", rect.height - bottom], ["west", left], ["east", rect.width - right] ].sort((a,b)=>a[1]-b[1]);
+  const [wid, dist] = dists[0];
+  const threshold = Math.min(rect.width, rect.height) * 0.17;
+  // murs intérieurs ajoutés : distance au segment si l'étagère le longe (ou le chevauche)
+  let bestCustom = null, bestCustomDist = Infinity;
+  (state.plan.walls||[]).forEach(w=>{
+    const wx = w.x / 100 * rect.width, wy = w.y / 100 * rect.height, wlen = w.length / 100 * (w.orientation === "vertical" ? rect.height : rect.width);
+    let d = Infinity;
+    if (w.orientation === "vertical"){
+      if (bottom >= wy - 10 && top <= wy + wlen + 10){ const wc = wx + 8; d = Math.max(0, left - wc, wc - right); }
+    } else {
+      if (right >= wx - 10 && left <= wx + wlen + 10){ const wc = wy + 8; d = Math.max(0, top - wc, wc - bottom); }
+    }
+    if (d < bestCustomDist){ bestCustomDist = d; bestCustom = w; }
+  });
+  if (bestCustom && bestCustomDist <= threshold && bestCustomDist <= dist){
+    const w = bestCustom, len = clamp(sh.length, 12, 90);
+    if (w.orientation === "vertical"){
+      sh.y = clamp(cy / rect.height * 100 - len / 2, 2, 98 - len); sh.x = clamp(w.x + 3, 1, 90);
+    } else {
+      sh.x = clamp(cx / rect.width * 100 - len / 2, 2, 98 - len); sh.y = clamp(w.y + 3, 1, 90);
+    }
+    sh.length = len; sh.wall_id = w.id; sh.orientation = w.orientation;
+    return;
+  }
+  if (dist <= threshold){
+    const wall = wallById(wid);
+    const len = clamp(sh.length, 12, 90);
+    if (wall.orientation === "horizontal"){
+      sh.x = clamp(cx / rect.width * 100 - len / 2, 3, 97 - len);
+      sh.y = wid === "north" ? 2.5 : 91;
+    } else {
+      sh.y = clamp(cy / rect.height * 100 - len / 2, 3, 97 - len);
+      sh.x = wid === "west" ? 2.5 : 89.5;
+    }
+    sh.length = len; sh.wall_id = wid; sh.orientation = wall.orientation;
+  } else {
+    sh.wall_id = "";
+    if (axis === "vertical"){ sh.length = clamp(sh.length, 12, 90); sh.x = clamp(sh.x, 1, 95); sh.y = clamp(sh.y, 1, 96 - sh.length); }
+    else { sh.length = clamp(sh.length, 12, 92); sh.x = clamp(sh.x, 1, 96 - sh.length); sh.y = clamp(sh.y, 1, 95); }
+  }
+}
+// Place une étagère sur un mur donné (vue de dessus) : l'axe le long du mur est conservé.
+function placeShelfOnWall(sh, wallId){
+  if (!wallId){ sh.wall_id = ""; sh.orientation = "horizontal"; sh.x = 34; sh.y = 42; sh.length = 32; return; }
+  const wall = wallById(wallId); if (!wall) return;
+  const axisBefore = shelfAxis(sh);
+  const len = clamp(sh.length || 40, 12, 88);
+  const along = axisBefore === wall.orientation ? (wall.orientation === "vertical" ? sh.y : sh.x) : null;
+  sh.wall_id = wallId; sh.orientation = wall.orientation; sh.length = len;
+  const center = along === null ? 50 - len / 2 : along;
+  if (wall.orientation === "horizontal"){
+    sh.x = clamp(center, 4, 96 - len);
+    sh.y = wallId === "north" ? 2.5 : wallId === "south" ? 91 : clamp(wall.y + 3, 2, 90);
+  } else {
+    sh.y = clamp(center, 4, 96 - len);
+    sh.x = wallId === "west" ? 2.5 : wallId === "east" ? 89.5 : clamp(wall.x + 3, 2, 90);
+  }
+}
+// Étagère la plus à droite le long d'un mur (pour placer une nouvelle étagère sans chevaucher).
+function wallIntervals(wallId, exceptId){
+  return (state.plan.shelves||[]).filter(s=>s.wall_id===wallId && s.id !== exceptId).map(s=>{
+    const axis = shelfAxis(s); const start = axis === "vertical" ? s.y : s.x;
+    return [start, start + s.length];
+  }).sort((a,b)=>a[0]-b[0]);
+}
+// Première place libre le long d'un mur (ou dernière place disponible si le mur est presque plein)
+function nextFreeAlong(wallId, len){
+  const existing = wallIntervals(wallId);
+  let cur = 4;
+  for (const [a,b] of existing){
+    if (a - cur >= len) return cur;
+    cur = Math.max(cur, b);
+  }
+  return cur + len <= 97 ? cur : clamp(cur - len - 2, 3, Math.max(3, 97 - len));
+}
+// Après un dépôt sur un mur : si l'étagère chevauche une autre étagère du même mur, on la décale vers l'intervalle libre le plus proche
+function avoidOverlapOnWall(sh){
+  if (!sh.wall_id) return;
+  const axis = shelfAxis(sh), len = sh.length, key = axis === "vertical" ? "y" : "x";
+  const others = wallIntervals(sh.wall_id, sh.id);
+  const cand = sh[key], candEnd = cand + len;
+  const ov = others.reduce((m,[a,b]) => Math.max(m, Math.min(candEnd, b) - Math.max(cand, a)), 0);
+  const sameSpan = others.reduce((m,[a,b]) => Math.max(m, Math.min(len, b - a)), 0) || len;
+  if (ov * 100 / Math.min(len, sameSpan) < 12) return; // simple frôlement : on respecte le choix de l'utilisateur
+  const gaps = []; let cur = 3;
+  others.forEach(([a,b])=>{ if (a - cur >= len) gaps.push([cur, a]); cur = Math.max(cur, b); });
+  if (97 - cur >= len) gaps.push([cur, 97]);
+  if (!gaps.length) return; // mur plein : on laisse l'étagère où elle a été déposée
+  let best = null, bestD = Infinity;
+  gaps.forEach(([g0,g1])=>{ const p = clamp(cand, g0, g1 - len); const d = Math.abs(p - cand); if (d < bestD){ bestD = d; best = p; } });
+  sh[key] = best;
+}
+
+// ============ VUE DE FACE ============
+function renderFrontView(){
+  const tabsEl = $("#wallTabs"), elev = $("#elevation");
+  if (!tabsEl || !elev) return;
+  ensurePlan();
+  tabsEl.innerHTML = "";
+  allWalls().forEach(w=>{
+    const b = document.createElement("button"); b.type = "button";
+    b.className = "wall-tab" + (activeWall === w.id ? " active" : "") + (w.id === selectedWallId ? " selected" : "");
+    b.textContent = w.label; b.dataset.wall = w.id;
+    b.title = w.builtin ? "Voir ce mur de face" : "Mur ajouté — cliquez pour le voir de face";
+    b.onclick = ()=>{ activeWall = w.id; selectedWallId = w.builtin ? null : w.id; selectedShelfId = null; renderPlan(); };
+    tabsEl.appendChild(b);
+  });
+  const isl = document.createElement("button"); isl.type = "button";
+  isl.className = "wall-tab" + (activeWall === "islands" ? " active" : "");
+  isl.textContent = "🏝️ Îlots"; isl.dataset.wall = "islands"; isl.title = "Étagères non adossées à un mur";
+  isl.onclick = ()=>{ activeWall = "islands"; selectedWallId = null; selectedShelfId = null; renderPlan(); };
+  tabsEl.appendChild(isl);
+
+  elev.innerHTML = "";
+  elev.classList.toggle("islands-mode", activeWall === "islands");
+  if (activeWall === "islands"){
+    const shelves = (state.plan.shelves||[]).filter(s=>!s.wall_id);
+    if (!shelves.length){ elev.innerHTML = '<div class="elev-empty"><div class="elev-empty-ico">🏝️</div><b>Aucun îlot central.</b><div class="hint">Ajoutez un îlot ou déposez une étagère au centre de la pièce dans la vue de dessus.</div></div>'; return; }
+    elev.style.minHeight = "0";
+    const wrap = document.createElement("div"); wrap.className = "islands-floor";
+    shelves.forEach(sh=>{ wrap.appendChild(buildFurniture(sh, true)); });
+    elev.appendChild(wrap);
+    bindFurniture(elev);
+    return;
+  }
+  const wall = wallById(activeWall);
+  elev.style.minHeight = "";
+  const shelves = (state.plan.shelves||[]).filter(s=>s.wall_id === activeWall);
+  // fond du mur : papier peint / pierre + plinthe
+  const decor = document.createElement("div"); decor.className = "elev-decor " + (wall ? wall.orientation : "horizontal");
+  decor.innerHTML = '<span class="elev-decor-label">' + esc(wall ? wall.label : "") + '</span>';
+  elev.appendChild(decor);
+  if (!shelves.length){
+    const emp = document.createElement("div"); emp.className = "elev-empty";
+    emp.innerHTML = '<div class="elev-empty-ico">🧱</div><b>Aucune étagère devant ' + esc(wall ? wall.label : "ce mur") + '.</b><div class="hint">Sélectionnez ce mur puis cliquez « Ajouter une étagère » : elle se placera ici, vue de face.</div>';
+    elev.appendChild(emp);
+    return;
+  }
+  let maxH = 260;
+  const wAxis = wall ? wall.orientation : "horizontal";
+  shelves.forEach(sh=>{
+    const f = buildFurniture(sh, false);
+    const along = wAxis === "vertical" ? sh.y : sh.x;
+    f.style.left = clamp(along, 0, 98) + "%";
+    f.style.width = "calc(" + clamp(sh.length, 8, 98) + "% - 3px)";
+    elev.appendChild(f);
+    const est = 64 + sh.tiers * 76 + 18;
+    maxH = Math.max(maxH, est, f.offsetTop + f.offsetHeight + 22);
+  });
+  elev.style.minHeight = maxH + "px";
+  bindFurniture(elev);
+}
+// Construit un meuble (étagère vue de face) : en-tête + grille étages × places.
+function buildFurniture(sh, island){
+  const active = sh.id === selectedShelfId;
+  const f = document.createElement("div");
+  f.className = "furniture" + (active ? " selected" : "") + (island ? " island-furniture" : "");
+  f.dataset.shelfId = sh.id;
+  f.title = sh.label + " — " + sh.tiers + " étage(s) × " + sh.slots + " place(s)";
+  const head = document.createElement("button"); head.type = "button"; head.className = "furn-head";
+  head.innerHTML = '<span class="furn-name">' + esc(sh.label) + '</span><span class="furn-cap">' + sh.tiers + " ét. × " + sh.slots + '</span>';
+  head.onclick = (ev)=>{ ev.stopPropagation(); selectedShelfId = sh.id; renderPlan(); };
+  f.appendChild(head);
+  const body = document.createElement("div"); body.className = "furn-body"; body.style.gridTemplateColumns = "repeat(" + sh.slots + ", minmax(0,1fr))";
+  for (let t = 0; t < sh.tiers; t++){
+    for (let c = 0; c < sh.slots; c++){
+      const w = slotWine(sh, t, c);
+      const cell = document.createElement("button"); cell.type = "button";
+      cell.className = "furn-slot" + (w ? " filled" : "");
+      cell.dataset.shelfId = sh.id; cell.dataset.tier = String(t); cell.dataset.col = String(c);
+      cell.title = w ? (w.name + " " + w.vintage + " — cliquer pour retirer") : ("Placer le vin sélectionné : " + shelfLocationLabel(sh, t * sh.slots + c));
+      if (w){
+        cell.innerHTML = bottleSVG(w, 58) + '<span class="furn-vint">' + String(w.vintage).slice(2) + '</span>';
+      } else {
+        cell.innerHTML = '<span class="plus">+</span>';
+      }
+      body.appendChild(cell);
+    }
+  }
+  f.appendChild(body);
+  return f;
+}
+function bindFurniture(root){
+  root.querySelectorAll(".furn-slot").forEach(btn=>{
+    btn.onclick = async (ev)=>{
+      ev.stopPropagation();
+      const sh = state.plan.shelves.find(x=>x.id===btn.dataset.shelfId); if (!sh) return;
+      const idx = Number(btn.dataset.tier) * sh.slots + Number(btn.dataset.col);
+      const selEl = $("#planWine");
+      const sel = selEl ? Number(selEl.value || 0) : 0;
+      if (sh.slot_wine_ids[idx]){
+        sh.slot_wine_ids[idx] = null;
+      } else {
+        if (!sel){ toast("Choisissez d’abord un vin à placer dans la liste « Vin à placer »", true); return; }
+        state.plan.shelves.forEach(s2=>{ s2.slot_wine_ids = s2.slot_wine_ids.map(v => v === sel ? null : v); });
+        sh.slot_wine_ids[idx] = sel;
+      }
+      selectedShelfId = sh.id;
+      await persistPlan("Emplacement mis à jour 📍");
+    };
+  });
+}
+
+// ============ ÉTAT GÉNÉRAL DU PLAN ============
+function renderPlan(){
+  ensurePlan();
+  const nameEl = $("#planName"); if (nameEl && document.activeElement !== nameEl) nameEl.value = state.plan.name || "";
+  renderTopView();
+  renderFrontView();
   renderShelfEditor();
   renderPlanLegendHomeMini();
   const sum = $("#planSummary");
-  if (sum) sum.textContent = shelves.length + " élément(s) • " + allPlacedWineIds().size + " vin(s) rangé(s)";
-}
-function clamp(v,a,b){ return Math.min(b, Math.max(a, v)); }
-function attachDrag(handleEl, shelfEl, sid, mode){
-  handleEl.addEventListener("pointerdown", (ev)=>{
-    ev.preventDefault(); ev.stopPropagation();
-    const canvas = $("#caveCanvas");
-    const rect = canvas.getBoundingClientRect();
-    const sh0 = state.plan.shelves.find(x=>x.id===sid);
-    if (!sh0) return;
-    const startLen = sh0.length;
-    const vert = sh0.orientation === "vertical";
-    const sx = ev.clientX, sy = ev.clientY, ox = sh0.x, oy = sh0.y;
-    try{ handleEl.setPointerCapture(ev.pointerId); }catch(e){}
-    canvas.classList.add("dragging");
-    function move(e){
-      const sh = state.plan.shelves.find(x=>x.id===sid); if(!sh) return;
-      if (mode === "move"){
-        sh.x = clamp(ox + (e.clientX-sx)/rect.width*100, 0, 96);
-        sh.y = clamp(oy + (e.clientY-sy)/rect.height*100, 0, 96);
-      } else if (vert){
-        sh.length = clamp(startLen + (e.clientY-sy)/rect.height*100, 12, 96);
-      } else {
-        sh.length = clamp(startLen + (e.clientX-sx)/rect.width*100, 12, 96);
-      }
-      shelfEl.style.left = sh.x + "%"; shelfEl.style.top = sh.y + "%";
-      if (vert) shelfEl.style.height = sh.length + "%"; else shelfEl.style.width = sh.length + "%";
-      planDirty = true;
-    }
-    function up(){
-      handleEl.removeEventListener("pointermove", move);
-      handleEl.removeEventListener("pointerup", up);
-      canvas.classList.remove("dragging");
-      if (planDirty) persistPlan("Disposition sauvegardée ✓");
-    }
-    handleEl.addEventListener("pointermove", move);
-    handleEl.addEventListener("pointerup", up);
-  });
+  if (sum) sum.textContent = (state.plan.shelves||[]).length + " étagère(s) • " + (state.plan.walls||[]).length + " mur(s) ajouté(s) • " + allPlacedWineIds().size + " vin(s) rangé(s)";
 }
 async function persistPlan(msg){
   try{
@@ -364,114 +713,172 @@ function renderPlanLegendHomeMini(){
   if (leg){
     const placed = allPlacedWineIds();
     leg.innerHTML = state.wines.map(w=>{
-      let loc = "—";
-      (state.plan.shelves||[]).forEach(sh=> sh.slot_wine_ids.forEach((id,i)=>{ if(id===w.id) loc = shelfLocationLabel(sh,i); }));
-      return '<div class="legend-row"><span>🍷 '+esc(w.name)+' '+w.vintage+'</span><b>'+(placed.has(w.id)?"📍 "+esc(loc):'<span class="muted">non rangé</span>')+'</b></div>';
+      let loc = null;
+      (state.plan.shelves||[]).forEach(sh=> (sh.slot_wine_ids||[]).forEach((id,i)=>{ if(id===w.id) loc = shelfLocationLabel(sh, i); }));
+      return '<div class="legend-row"><span>🍷 ' + esc(w.name) + ' ' + w.vintage + '</span><b>' + (loc ? "📍 " + esc(loc) : '<span class="muted">non rangé</span>') + '</b></div>';
     }).join("") || '<p class="hint">Aucun vin pour le moment.</p>';
   }
   const home = $("#homePlan");
   if (home && state.plan){
-    if ((state.plan.cells||[]).length && typeof renderPlanGrid === "function"){ renderPlanGrid(home, state.plan, true); }
-    else {
-      home.className = "mini-cave";
-      home.style.cssText = "position:relative;aspect-ratio:1/1;background:linear-gradient(180deg,#fbf6ea,#f3ead6);border:1.5px dashed #cfc0a4;border-radius:14px;overflow:hidden;cursor:pointer;width:100%";
-      home.innerHTML = "";
-      (state.plan.shelves||[]).forEach(sh=>{
-        const vert = sh.orientation === "vertical";
-        const bar = document.createElement("div");
-        bar.style.cssText = "position:absolute;border-radius:4px;background:#6b4423;";
-        bar.style.left = sh.x + "%"; bar.style.top = sh.y + "%";
-        if (vert){ bar.style.width = "7px"; bar.style.height = sh.length + "%"; }
-        else { bar.style.width = sh.length + "%"; bar.style.height = "7px"; }
-        home.appendChild(bar);
-        (sh.slot_wine_ids||[]).forEach((wid,i)=>{
-          if(!wid) return;
-          const w = state.wines.find(x=>x.id===wid); if(!w) return;
-          const dot = document.createElement("div");
-          dot.title = w.name + " " + w.vintage;
-          dot.style.cssText = "position:absolute;width:12px;height:12px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);";
-          dot.style.background = colorHex(w.color);
-          const per = sh.slots > 1 ? (i/(sh.slots-1)) : 0;
-          if (vert){ dot.style.left = "calc(" + sh.x + "% + 14px)"; dot.style.top = "calc(" + sh.y + "% + " + (per*sh.length) + "% - 6px)"; }
-          else { dot.style.left = "calc(" + sh.x + "% + " + (per*sh.length) + "% - 6px)"; dot.style.top = "calc(" + sh.y + "% - 17px)"; }
-          home.appendChild(dot);
-        });
+    home.className = "mini-cave";
+    home.style.cssText = "position:relative;aspect-ratio:1/1;background:linear-gradient(180deg,#fbf6ea,#f3ead6);border:2px solid #8a7a5e;border-radius:14px;overflow:hidden;cursor:pointer;width:100%;max-width:420px";
+    home.innerHTML = "";
+    ["north","east","south","west"].forEach(id=>{ const w = document.createElement("div"); w.style.cssText = "position:absolute;background:#8a7a5e;"; if(id==="north") w.style.cssText+="left:0;right:0;top:0;height:6px;"; if(id==="south") w.style.cssText+="left:0;right:0;bottom:0;height:6px;"; if(id==="west") w.style.cssText+="left:0;top:0;bottom:0;width:6px;"; if(id==="east") w.style.cssText+="right:0;top:0;bottom:0;width:6px;"; home.appendChild(w); });
+    (state.plan.shelves||[]).forEach(sh=>{
+      const vert = shelfAxis(sh) === "vertical";
+      const bar = document.createElement("div");
+      bar.title = sh.label + " — " + sh.tiers + " étage(s) × " + sh.slots + " place(s)";
+      bar.style.cssText = "position:absolute;border-radius:4px;background:#6b4423;box-shadow:0 1px 3px rgba(0,0,0,.25);";
+      bar.style.left = sh.x + "%"; bar.style.top = sh.y + "%";
+      if (vert){ bar.style.width = "8px"; bar.style.height = sh.length + "%"; }
+      else { bar.style.width = sh.length + "%"; bar.style.height = "8px"; }
+      home.appendChild(bar);
+      (sh.slot_wine_ids||[]).forEach((wid,i)=>{
+        if(!wid) return;
+        const w = state.wines.find(x=>x.id===wid); if(!w) return;
+        const dot = document.createElement("div"); dot.title = w.name + " " + w.vintage;
+        dot.style.cssText = "position:absolute;width:10px;height:10px;border-radius:50%;border:1.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);";
+        dot.style.background = colorHex(w.color);
+        const per = sh.slots > 1 ? ((i % sh.slots) / (sh.slots - 1)) : 0.5;
+        if (vert){ dot.style.left = "clamp(6px, calc(" + sh.x + "% + 12px), calc(100% - 16px))"; dot.style.top = "clamp(6px, calc(" + sh.y + "% + " + (per*sh.length) + "% - 5px), calc(100% - 16px))"; }
+        else { dot.style.left = "clamp(6px, calc(" + sh.x + "% + " + (per*sh.length) + "% - 5px), calc(100% - 16px))"; dot.style.top = "clamp(6px, calc(" + sh.y + "% - 14px), calc(100% - 16px))"; }
+        home.appendChild(dot);
       });
-      if (!(state.plan.shelves||[]).length) home.innerHTML = '<p class="hint" style="padding:16px;text-align:center">Cave vide — ouvrez le plan pour dessiner vos étagères.</p>';
-      home.onclick = ()=> setTab("plan");
-    }
+    });
+    if (!(state.plan.shelves||[]).length) home.innerHTML = '<p class="hint" style="padding:16px;text-align:center">Cave vide — ouvrez le plan pour dessiner vos étagères.</p>';
+    home.onclick = ()=> setTab("plan");
   }
 }
 function renderShelfEditor(){
   const box = $("#shelfEditor"); if (!box) return;
   const sh = state.plan.shelves.find(x=>x.id===selectedShelfId);
-  if (!sh){ box.innerHTML = '<p class="hint">Cliquez sur une étagère (ou son étiquette) pour la régler : nom, nombre d’emplacements, orientation, taille.</p>'; return; }
+  const wall = selectedWallId ? (state.plan.walls||[]).find(x=>x.id===selectedWallId) || null : null; // objet réel du plan (pas une copie) pour que les modifications soient persistées
+  if (!sh && wall){
+    box.innerHTML = '<div class="shelf-editor-card wall-editor"><h4>🧱 Mur ajouté</h4>'
+      + '<label class="field"><span>Nom du mur</span><input type="text" id="wlLabel" value="' + esc(wall.label).replace(/"/g,"&quot;") + '"></label>'
+      + '<div class="mini-row"><label>Longueur %</label><input type="number" id="wlLen" min="10" max="96" value="' + Math.round(wall.length) + '"><label>Orientation</label><button type="button" class="btn btn-sm ' + (wall.orientation === "horizontal" ? "btn-primary" : "btn-ghost") + '" id="wlOrientH">↔ Horizontale</button><button type="button" class="btn btn-sm ' + (wall.orientation === "vertical" ? "btn-primary" : "btn-ghost") + '" id="wlOrientV">↕ Verticale</button></div>'
+      + '<div class="mini-row"><button type="button" class="btn btn-sm btn-danger" id="wlDel">🗑️ Supprimer ce mur</button></div>'
+      + '<p class="hint">Les étagères adossées à ce mur restent en place et deviennent des îlots si vous le supprimez.</p></div>';
+    const on = async (fn, msg)=>{ fn(); await persistPlan(msg); };
+    const wl = $("#wlLabel"); if (wl) wl.addEventListener("change", ()=> on(()=>{ wall.label = wl.value.trim() || wall.label; activeWall = wall.id; }, "Nom du mur mis à jour ✓"));
+    const wlLen = $("#wlLen"); if (wlLen) wlLen.addEventListener("change", ()=> on(()=>{ wall.length = clamp(Number(wlLen.value || 40), 10, 96 - (wall.orientation === "vertical" ? wall.y : wall.x)); }, "Longueur du mur mise à jour ✓"));
+    const oh = $("#wlOrientH"), ov = $("#wlOrientV");
+    if (oh) oh.onclick = ()=> on(()=>{ wall.orientation = "horizontal"; wall.length = clamp(wall.length, 10, 96 - wall.x); state.plan.shelves.forEach(s=>{ if (s.wall_id === wall.id) s.orientation = "horizontal"; }); }, "Mur horizontal ✓");
+    if (ov) ov.onclick = ()=> on(()=>{ wall.orientation = "vertical"; wall.length = clamp(wall.length, 10, 96 - wall.y); state.plan.shelves.forEach(s=>{ if (s.wall_id === wall.id) s.orientation = "vertical"; }); }, "Mur vertical ✓");
+    const wd = $("#wlDel"); if (wd) wd.onclick = async ()=>{
+      if (!confirm("Supprimer ce mur ? Les étagères qui y sont adossées deviennent des îlots.")) return;
+      state.plan.shelves.forEach(s=>{ if (s.wall_id === wall.id) s.wall_id = ""; });
+      state.plan.walls = state.plan.walls.filter(w=>w.id !== wall.id);
+      selectedWallId = null; if (activeWall === wall.id) activeWall = "islands";
+      await persistPlan("Mur supprimé");
+    };
+    return;
+  }
+  if (!sh){
+    box.innerHTML = '<div class="shelf-editor-card"><h4>⚙️ Régler une étagère</h4><p class="hint">Cliquez une étagère dans la vue de dessus ou dans la vue de face pour régler son nom, son mur, ses <b>étages</b> et ses places par étage.</p></div>';
+    return;
+  }
+  const wallOptions = '<option value=""' + (sh.wall_id ? "" : " selected") + '>🏝️ Îlot libre (au centre)</option>'
+    + allWalls().map(w=>'<option value="' + esc(w.id) + '"' + (sh.wall_id === w.id ? " selected" : "") + '>' + (w.builtin ? "🧱 " : "🧱 ") + esc(w.label) + (w.builtin ? "" : " (ajouté)") + '</option>').join("");
   box.innerHTML = '<div class="shelf-editor-card"><h4>⚙️ ' + esc(sh.label) + '</h4>'
     + '<label class="field"><span>Nom</span><input type="text" id="shLabel" value="' + esc(sh.label).replace(/"/g,"&quot;") + '"></label>'
-    + '<div class="mini-row"><label>Emplacements</label><input type="number" id="shSlots" min="1" max="16" value="' + sh.slots + '"><label>Longueur %</label><input type="number" id="shLen" min="12" max="96" value="' + Math.round(sh.length) + '"></div>'
-    + '<div class="mini-row"><label>Orientation</label><button type="button" class="btn btn-sm '+(sh.orientation==="horizontal"?"btn-primary":"btn-ghost")+'" id="shOrientH">↔ Horizontale</button><button type="button" class="btn btn-sm '+(sh.orientation==="vertical"?"btn-primary":"btn-ghost")+'" id="shOrientV">↕ Verticale</button></div>'
+    + '<label class="field"><span>Adossée au mur</span><select id="shWall">' + wallOptions + '</select></label>'
+    + '<div class="tiers-row"><div><b>Étages</b><span class="hint">1 à 8 niveaux</span></div><div class="stepper"><button type="button" class="step-btn" id="shTiersMinus" aria-label="Un étage de moins">−</button><input type="number" id="shTiers" min="1" max="8" value="' + sh.tiers + '"><button type="button" class="step-btn" id="shTiersPlus" aria-label="Un étage de plus">＋</button></div></div>'
+    + '<div class="tiers-row"><div><b>Places par étage</b><span class="hint">1 à 12 emplacements</span></div><div class="stepper"><button type="button" class="step-btn" id="shSlotsMinus" aria-label="Une place de moins">−</button><input type="number" id="shSlots" min="1" max="12" value="' + sh.slots + '"><button type="button" class="step-btn" id="shSlotsPlus" aria-label="Une place de plus">＋</button></div></div>'
+    + '<div class="capacity-line">📦 <b>' + shelfCapacity(sh) + ' place(s)</b> au total · ' + shelfFilledCount(sh) + ' bouteille(s) rangée(s)</div>'
+    + '<div class="mini-row"><label for="shLen">Longueur le long du mur :</label><input type="number" id="shLen" min="12" max="96" value="' + Math.round(sh.length) + '"><span>%</span></div>'
     + '<div class="mini-row"><button type="button" class="btn btn-sm btn-ghost" id="shDup">⧉ Dupliquer</button><button type="button" class="btn btn-sm btn-danger" id="shDel">🗑️ Supprimer</button></div>'
     + '</div>';
   const on = async (fn, msg)=>{ fn(); await persistPlan(msg); };
-  const lbl = $("#shLabel");
-  if (lbl) lbl.addEventListener("change", ()=> on(()=>{ sh.label = lbl.value.trim() || sh.label; }, "Nom mis à jour ✓"));
-  const sl = $("#shSlots");
-  if (sl) sl.addEventListener("change", ()=> on(()=>{ const n = clamp(Number(sl.value||4),1,16); sh.slots = n; while(sh.slot_wine_ids.length<n) sh.slot_wine_ids.push(null); sh.slot_wine_ids.length = n; }, "Emplacements mis à jour ✓"));
-  const ln = $("#shLen");
-  if (ln) ln.addEventListener("change", ()=> on(()=>{ sh.length = clamp(Number(ln.value||62),12,96); }, "Taille mise à jour ✓"));
-  const bH = $("#shOrientH"), bV = $("#shOrientV");
-  if (bH) bH.onclick = ()=> on(()=>{ sh.orientation = "horizontal"; }, "Orientation changée ✓");
-  if (bV) bV.onclick = ()=> on(()=>{ sh.orientation = "vertical"; }, "Orientation changée ✓");
-  const bD = $("#shDup");
-  if (bD) bD.onclick = async ()=>{
+  const lbl = $("#shLabel"); if (lbl) lbl.addEventListener("change", ()=> on(()=>{ sh.label = lbl.value.trim() || sh.label; }, "Nom mis à jour ✓"));
+  const wal = $("#shWall"); if (wal) wal.addEventListener("change", ()=> on(()=>{ placeShelfOnWall(sh, wal.value); activeWall = sh.wall_id || "islands"; selectedWallId = null; }, sh.wall_id ? "Étagère adossée au mur ✓" : "Étagère placée en îlot ✓"));
+  // Change le nombre d'étages en conservant les vins rangés (étage par étage)
+  function setTiers(n){
+    n = clamp(n, 1, 8); const S = sh.slots, old = sh.slot_wine_ids || [];
+    const next = new Array(n * S).fill(null);
+    for (let t = 0; t < Math.min(n, sh.tiers); t++) for (let c = 0; c < S; c++) next[t*S + c] = old[t*S + c] || null;
+    sh.tiers = n; sh.slot_wine_ids = next;
+  }
+  // Change le nombre de places par étage en conservant les vins rangés (place par place, chaque étage)
+  function setSlots(n){
+    n = clamp(n, 1, 12); const old = sh.slot_wine_ids || [], T = sh.tiers, oldS = sh.slots;
+    const next = new Array(T * n).fill(null);
+    for (let t = 0; t < T; t++) for (let c = 0; c < Math.min(n, oldS); c++) next[t*n + c] = old[t*oldS + c] || null;
+    sh.slots = n; sh.slot_wine_ids = next;
+  }
+  const tEl = $("#shTiers"); if (tEl) tEl.addEventListener("change", ()=> on(()=> setTiers(Number(tEl.value || 1)), "Nombre d’étages mis à jour ✓"));
+  const tMinus = $("#shTiersMinus"); if (tMinus) tMinus.onclick = ()=> on(()=> setTiers(sh.tiers - 1), "Nombre d’étages mis à jour ✓");
+  const tPlus = $("#shTiersPlus"); if (tPlus) tPlus.onclick = ()=> on(()=> setTiers(sh.tiers + 1), "Nombre d’étages mis à jour ✓");
+  const sEl = $("#shSlots"); if (sEl) sEl.addEventListener("change", ()=> on(()=> setSlots(Number(sEl.value || 1)), "Places par étage mises à jour ✓"));
+  const sMinus = $("#shSlotsMinus"); if (sMinus) sMinus.onclick = ()=> on(()=> setSlots(sh.slots - 1), "Places par étage mises à jour ✓");
+  const sPlus = $("#shSlotsPlus"); if (sPlus) sPlus.onclick = ()=> on(()=> setSlots(sh.slots + 1), "Places par étage mises à jour ✓");
+  const ln = $("#shLen"); if (ln) ln.addEventListener("change", ()=> on(()=>{ sh.length = clamp(Number(ln.value || 40), 12, 96); sh.x = clamp(sh.x, 0, 96 - sh.length); sh.y = clamp(sh.y, 0, 96 - sh.length); }, "Taille mise à jour ✓"));
+  const bD = $("#shDup"); if (bD) bD.onclick = async ()=>{
     const copy = JSON.parse(JSON.stringify(sh));
     copy.id = "shelf-" + Math.random().toString(36).slice(2,9);
-    copy.label = (sh.label||"Étagère") + " (copie)";
+    copy.label = (sh.label || "Étagère") + " (copie)";
     copy.slot_wine_ids = copy.slot_wine_ids.map(()=>null);
-    copy.x = clamp(copy.x + 4, 0, 90); copy.y = clamp(copy.y + 8, 0, 90);
-    state.plan.shelves.push(copy); selectedShelfId = copy.id;
+    if (copy.wall_id){
+      copy.length = clamp(copy.length, 12, Math.min(80, 96 - 8));
+      const axis = shelfAxis(copy);
+      if (axis === "vertical"){ const p = nextFreeAlong(copy.wall_id, copy.length); copy.y = p; } else { const p = nextFreeAlong(copy.wall_id, copy.length); copy.x = p; }
+    } else { copy.x = clamp(copy.x + 6, 2, 90); copy.y = clamp(copy.y + 6, 2, 90); }
+    state.plan.shelves.push(copy); selectedShelfId = copy.id; selectedWallId = null;
+    if (copy.wall_id) activeWall = copy.wall_id;
     await persistPlan("Étagère dupliquée ✓");
   };
-  const bDel = $("#shDel");
-  if (bDel) bDel.onclick = async ()=>{
+  const bDel = $("#shDel"); if (bDel) bDel.onclick = async ()=>{
     if (!confirm("Supprimer « " + sh.label + " » ? Les vins rangés dedans redeviennent non rangés.")) return;
-    state.plan.shelves = state.plan.shelves.filter(x=>x.id!==sh.id);
+    state.plan.shelves = state.plan.shelves.filter(x=>x.id !== sh.id);
     selectedShelfId = null;
     await persistPlan("Étagère supprimée");
   };
 }
-function addShelf(orientation, slots){
-  ensureShelves();
-  const n = state.plan.shelves.length;
-  const vert = orientation === "vertical";
+function addShelfOnActiveWall(){
+  ensurePlan();
+  const wallId = (activeWall && activeWall !== "islands" && wallById(activeWall)) ? activeWall : null;
+  const n = (state.plan.shelves||[]).length;
+  const len = wallId ? 38 : 34;
   const sh = {
     id: "shelf-" + Math.random().toString(36).slice(2,9),
-    label: vert ? ("Colonne " + (n+1)) : ("Étagère " + (n+1)),
-    orientation: orientation,
-    x: vert ? 12 + (n%4)*22 : 9,
-    y: vert ? 10 : 10 + (n%5)*18,
-    length: 62,
-    slots: slots || 4,
-    slot_wine_ids: [],
+    label: wallId ? ("Étagère " + (n + 1)) : ("Îlot " + ((state.plan.shelves||[]).filter(s=>!s.wall_id).length + 1)),
+    orientation: "horizontal", x: 30, y: 40, length: len,
+    slots: 4, tiers: 3, wall_id: "", slot_wine_ids: new Array(12).fill(null),
   };
-  sh.slot_wine_ids = new Array(sh.slots).fill(null);
+  if (wallId){
+    const wall = wallById(wallId);
+    const pos = nextFreeAlong(wallId, len);
+    sh.wall_id = wallId; sh.orientation = wall.orientation;
+    if (wall.orientation === "horizontal"){ sh.x = pos; sh.y = wallId === "north" ? 2.5 : wallId === "south" ? 91 : clamp(wall.y + 3, 2, 88); }
+    else { sh.y = pos; sh.x = wallId === "west" ? 2.5 : wallId === "east" ? 89.5 : clamp(wall.x + 3, 2, 88); }
+  } else {
+    sh.x = 33; sh.y = 40 + ((n % 3) * 6);
+  }
   state.plan.shelves.push(sh);
-  selectedShelfId = sh.id;
-  persistPlan(vert ? "Colonne ajoutée ↕" : "Étagère ajoutée ↔");
+  selectedShelfId = sh.id; selectedWallId = null;
+  persistPlan(wallId ? "Étagère ajoutée sur " + wallName(wallId) + " ✓" : "Îlot ajouté ✓");
+}
+function addCustomWall(){
+  ensurePlan();
+  const n = (state.plan.walls||[]).length;
+  const w = { id: "wall-" + Math.random().toString(36).slice(2,8), label: "Mur " + (n + 1), orientation: n % 2 === 0 ? "vertical" : "horizontal", x: 40 + (n % 3) * 6, y: 28, length: 34 };
+  if (w.orientation === "vertical"){ w.x = 42 + (n % 3) * 8; w.y = 30; } else { w.x = 30; w.y = 42 + (n % 3) * 8; }
+  state.plan.walls.push(w);
+  selectedWallId = w.id; selectedShelfId = null; activeWall = w.id;
+  persistPlan("Mur ajouté — vue de face sur ce mur ✓");
 }
 function bindPlanButtons(){
-  const b1 = $("#addShelfHBtn"); if (b1) b1.onclick = ()=> addShelf("horizontal", 4);
-  const b2 = $("#addShelfVBtn"); if (b2) b2.onclick = ()=> addShelf("vertical", 4);
-  const b3 = $("#addCaseBtn"); if (b3) b3.onclick = ()=> addShelf("horizontal", 1);
+  const b1 = $("#addShelfBtn"); if (b1) b1.onclick = ()=> addShelfOnActiveWall();
+  const b2 = $("#addIslandBtn"); if (b2) b2.onclick = ()=>{ if (activeWall !== "islands"){ activeWall = "islands"; renderPlan(); } addShelfOnActiveWall(); };
+  const b3 = $("#addWallBtn"); if (b3) b3.onclick = ()=> addCustomWall();
   const b4 = $("#clearPlanBtn"); if (b4) b4.onclick = async ()=>{
-    if (!confirm("Tout effacer du plan ? Les étagères et les rangements seront supprimés (les vins restent en stock).")) return;
-    state.plan.shelves = []; selectedShelfId = null;
+    if (!confirm("Tout effacer du plan ? Les étagères, murs ajoutés et rangements seront supprimés (les vins restent en stock).")) return;
+    state.plan.shelves = []; state.plan.walls = []; selectedShelfId = null; selectedWallId = null; activeWall = "north";
     await persistPlan("Plan vidé — à vous de dessiner ! 🗺️");
   };
   const pn = $("#planName");
-  if (pn) pn.addEventListener("change", async ()=>{ state.plan.name = pn.value.trim() || "Ma cave — plan libre"; await persistPlan("Nom de la cave mis à jour ✓"); });
+  if (pn) pn.addEventListener("change", async ()=>{ state.plan.name = pn.value.trim() || "Ma cave"; await persistPlan("Nom de la cave mis à jour ✓"); });
 }
-
 function applyPreset(){
   const preset = $("#fPreset").value;
   const vintage = Number($("#fVintage").value || state.year);
@@ -578,5 +985,7 @@ document.addEventListener("DOMContentLoaded", ()=>{
   });
   resetForm();
   bindPlanButtons();
+  const initialTab = (location.hash || "").replace("#", "");
+  if (["home","stock","tasting","plan","add"].includes(initialTab)) setTab(initialTab);
   loadState();
 });
