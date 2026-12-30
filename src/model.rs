@@ -4,6 +4,41 @@ use std::fs;
 use std::path::PathBuf;
 use chrono::Datelike;
 
+/// Compléments de la fiche technique d'un vin (modèle « Fiche technique » vierge).
+/// Les champs déjà présents sur le vin (nom, millésime, couleur, pays, région, AOC, cépage, prix, notes)
+/// ne sont pas dupliqués ici : la fiche imprimée les reprend.
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+pub struct FicheTechnique {
+    /// Complément d'info (VT, SGN, etc.)
+    #[serde(default)] pub complement: String,
+    /// % alcool (texte libre, ex. « 13,5 »)
+    #[serde(default)] pub alcool: String,
+    /// Contenance en cl (ex. « 75 »)
+    #[serde(default)] pub contenance: String,
+    /// Classification (Grand cru, 1er cru, DOCa…)
+    #[serde(default)] pub classification: String,
+    /// Propriété & propriétaire
+    #[serde(default)] pub propriete: String,
+    /// Type de sol
+    #[serde(default)] pub sol: String,
+    /// Type de vin (Bio, biodynamie, nature…)
+    #[serde(default)] pub type_vin: String,
+    /// Vinification
+    #[serde(default)] pub vinification: String,
+    /// Vieillissement (fût, etc.)
+    #[serde(default)] pub vieillissement: String,
+    /// Accord vins et mets
+    #[serde(default)] pub accords: String,
+    /// Saison
+    #[serde(default)] pub saison: String,
+    /// Histoire du vin
+    #[serde(default)] pub histoire: String,
+    /// Prix de vente estimé (TVAC)
+    #[serde(default)] pub prix_vente: String,
+    /// Durée de vie +/- (années)
+    #[serde(default)] pub duree_vie: String,
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Wine {
     pub id: u64,
@@ -11,6 +46,12 @@ pub struct Wine {
     pub producer: String,
     pub vintage: i32,
     pub region: String,
+    /// Pays d'origine (ex. « France », « Italie ») — facultatif
+    #[serde(default)]
+    pub country: String,
+    /// Appellation d'origine (AOC/AOP/DOC… ex. « Saint-Émilion grand cru ») — facultatif
+    #[serde(default)]
+    pub aoc: String,
     pub color: String,
     pub grape: String,
     pub quantity: i32,
@@ -27,6 +68,9 @@ pub struct Wine {
     /// Date du dernier achat (AAAA-MM-JJ, ou texte libre)
     #[serde(default)]
     pub bought_date: String,
+    /// Compléments de la fiche technique (facultatif)
+    #[serde(default)]
+    pub fiche: FicheTechnique,
 }
 
 impl Wine {
@@ -105,6 +149,8 @@ pub struct Cell {
 pub struct Shelf {
     pub id: String,
     #[serde(default)] pub label: String,
+    /// Type de vins rangés sur l'étagère (facultatif, ex. « Rouges de garde », « Blancs », « Champagnes »)
+    #[serde(default)] pub kind: String,
     /// Orientation vue de dessus : "horizontal" (le long d'un mur du haut/bas) ou "vertical" (le long d'un mur gauche/droite)
     #[serde(default = "default_orientation")] pub orientation: String,
     /// Position en % dans le canevas carré (0..100) : x = gauche, y = haut
@@ -166,6 +212,7 @@ impl CavePlan {
                 shelves.push(Shelf {
                     id: format!("shelf-{}", r + 1),
                     label: format!("Étagère {}", r + 1),
+                    kind: String::new(),
                     orientation: "horizontal".to_string(),
                     x: 8.0, y: (8 + r * 20).min(70) as f64, length: 84.0,
                     slots: row_cells.len(), tiers: 1, wall_id: String::new(),
@@ -241,11 +288,24 @@ pub fn shelf_slot_location(plan: &CavePlan, shelf: &Shelf, index: usize) -> Stri
     format!("{}{} · étage {} · place {}", prefix, shelf.label, tier, col)
 }
 
+/// Appellation ajoutée par l'utilisateur (en plus du référentiel intégré geo-data.js)
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct CustomAoc {
+    pub id: u64,
+    pub name: String,
+    #[serde(default)] pub country: String,
+    #[serde(default)] pub region: String,
+    #[serde(default)] pub level: String,
+    #[serde(default)] pub desc: String,
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
 pub struct Data {
     pub wines: Vec<Wine>,
     pub tastings: Vec<Tasting>,
     pub plan: CavePlanData,
+    #[serde(default)]
+    pub custom_aocs: Vec<CustomAoc>,
 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct CavePlanData { pub plan: CavePlan }
@@ -290,19 +350,19 @@ pub fn same_id(a: u64, b: u64) -> bool { a == b || (a as f64) == (b as f64) }
 pub fn sample() -> Data {
     let mut plan = CavePlan::new("Ma cave", 0, 0);
     plan.shelves = vec![
-        Shelf { id: "shelf-1".into(), label: "Étagère du fond".into(), orientation: "horizontal".into(), x: 8.0, y: 3.0, length: 46.0, slots: 4, tiers: 3, wall_id: "north".into(),
+        Shelf { id: "shelf-1".into(), label: "Étagère du fond".into(), kind: String::new(), orientation: "horizontal".into(), x: 8.0, y: 3.0, length: 46.0, slots: 4, tiers: 3, wall_id: "north".into(),
             slot_wine_ids: vec![Some(1), None, None, None,  None, Some(2), None, None,  None, None, Some(5), None] },
-        Shelf { id: "shelf-2".into(), label: "Casier de droite".into(), orientation: "vertical".into(), x: 88.0, y: 12.0, length: 34.0, slots: 3, tiers: 2, wall_id: "east".into(),
+        Shelf { id: "shelf-2".into(), label: "Casier de droite".into(), kind: String::new(), orientation: "vertical".into(), x: 88.0, y: 12.0, length: 34.0, slots: 3, tiers: 2, wall_id: "east".into(),
             slot_wine_ids: vec![Some(3), None, Some(4),  None, None, None] },
     ];
     let wines = vec![
-        Wine { id: 1, name: "Château Exemple Rouge".into(), producer: "Domaine Exemple".into(), vintage: 2018, region: "Bordeaux".into(), color: "Rouge".into(), grape: "Cabernet Sauvignon".into(), quantity: 3, price: 24.0, apogee_start: 2024, drink_until: 2030, bottle_shape: "bordelaise".into(), location: "Mur du fond — Étagère du fond · étage 1 · place 1".into(), notes: "Exemple — remplacez par vos vins.".into(), bought_where: "Cave du quartier (exemple)".into(), bought_date: "2025-11-08".into() },
-        Wine { id: 2, name: "Pinot Noir Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2020, region: "Bourgogne".into(), color: "Rouge".into(), grape: "Pinot Noir".into(), quantity: 2, price: 38.0, apogee_start: 2024, drink_until: 2028, bottle_shape: "bourgogne".into(), location: "Mur du fond — Étagère du fond · étage 2 · place 2".into(), notes: String::new(), bought_where: String::new(), bought_date: String::new() },
-        Wine { id: 3, name: "Côtes du Rhône Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2019, region: "Rhône".into(), color: "Rouge".into(), grape: "Grenache, Syrah".into(), quantity: 4, price: 18.0, apogee_start: 2023, drink_until: 2027, bottle_shape: "bordelaise".into(), location: "Mur de droite — Casier de droite · étage 1 · place 1".into(), notes: String::new(), bought_where: String::new(), bought_date: String::new() },
-        Wine { id: 4, name: "Brut Exemple".into(), producer: "Maison Exemple".into(), vintage: 2019, region: "Champagne".into(), color: "Pétillant".into(), grape: "Pinot Noir, Chardonnay".into(), quantity: 1, price: 45.0, apogee_start: 2022, drink_until: 2028, bottle_shape: "champagne".into(), location: "Mur de droite — Casier de droite · étage 1 · place 3".into(), notes: String::new(), bought_where: "Site du producteur (exemple)".into(), bought_date: "2025-06-21".into() },
-        Wine { id: 5, name: "Riesling Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2021, region: "Alsace".into(), color: "Blanc".into(), grape: "Riesling".into(), quantity: 2, price: 16.0, apogee_start: 2024, drink_until: 2029, bottle_shape: "alsace".into(), location: "Mur du fond — Étagère du fond · étage 3 · place 3".into(), notes: "Flûte alsacienne — exemple de forme de bouteille.".into(), bought_where: String::new(), bought_date: String::new() },
+        Wine { id: 1, name: "Château Exemple Rouge".into(), producer: "Domaine Exemple".into(), vintage: 2018, region: "Bordeaux".into(), country: "France".into(), aoc: "Saint-Émilion grand cru".into(), color: "Rouge".into(), grape: "Cabernet Sauvignon".into(), quantity: 3, price: 24.0, apogee_start: 2024, drink_until: 2030, bottle_shape: "bordelaise".into(), location: "Mur du fond — Étagère du fond · étage 1 · place 1".into(), notes: "Exemple — remplacez par vos vins.".into(), bought_where: "Cave du quartier (exemple)".into(), bought_date: "2025-11-08".into(), fiche: FicheTechnique::default() },
+        Wine { id: 2, name: "Pinot Noir Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2020, region: "Bourgogne".into(), country: "France".into(), aoc: "Bourgogne".into(), color: "Rouge".into(), grape: "Pinot Noir".into(), quantity: 2, price: 38.0, apogee_start: 2024, drink_until: 2028, bottle_shape: "bourgogne".into(), location: "Mur du fond — Étagère du fond · étage 2 · place 2".into(), notes: String::new(), bought_where: String::new(), bought_date: String::new(), fiche: FicheTechnique::default() },
+        Wine { id: 3, name: "Côtes du Rhône Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2019, region: "Rhône".into(), country: "France".into(), aoc: "Côtes du Rhône".into(), color: "Rouge".into(), grape: "Grenache, Syrah".into(), quantity: 4, price: 18.0, apogee_start: 2023, drink_until: 2027, bottle_shape: "bordelaise".into(), location: "Mur de droite — Casier de droite · étage 1 · place 1".into(), notes: String::new(), bought_where: String::new(), bought_date: String::new(), fiche: FicheTechnique::default() },
+        Wine { id: 4, name: "Brut Exemple".into(), producer: "Maison Exemple".into(), vintage: 2019, region: "Champagne".into(), country: "France".into(), aoc: "Champagne".into(), color: "Pétillant".into(), grape: "Pinot Noir, Chardonnay".into(), quantity: 1, price: 45.0, apogee_start: 2022, drink_until: 2028, bottle_shape: "champagne".into(), location: "Mur de droite — Casier de droite · étage 1 · place 3".into(), notes: String::new(), bought_where: "Site du producteur (exemple)".into(), bought_date: "2025-06-21".into(), fiche: FicheTechnique::default() },
+        Wine { id: 5, name: "Riesling Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2021, region: "Alsace".into(), country: "France".into(), aoc: "Alsace".into(), color: "Blanc".into(), grape: "Riesling".into(), quantity: 2, price: 16.0, apogee_start: 2024, drink_until: 2029, bottle_shape: "alsace".into(), location: "Mur du fond — Étagère du fond · étage 3 · place 3".into(), notes: "Flûte alsacienne — exemple de forme de bouteille.".into(), bought_where: String::new(), bought_date: String::new(), fiche: FicheTechnique::default() },
     ];
-    Data { wines, tastings: vec![], plan: CavePlanData { plan } }
+    Data { wines, tastings: vec![], plan: CavePlanData { plan }, custom_aocs: vec![] }
 }
 
 pub fn suggest_garde(color: &str, preset: &str) -> i32 {

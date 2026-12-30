@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.5.0)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.6.0)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -15,9 +15,11 @@ cargo run --release
 ```
 
 ## Architecture
-- `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`)
-- `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/tastings`, `/api/plan/update`, `/api/version`, `/api/update/install`…)
-- `src/model.rs` — modèle de données : vins, dégustations (profil, photo), plan de cave (murs ajoutés + étagères à étages), avec migration automatique des anciens plans
+- `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`), avec `web/geo.js` + `web/geo-data.js` / `web/geo-maps.js` (carte d'origine : 41 pays, 410 régions, 876 AOC) et `web/fiche.js` (aperçu, PDF et impression de la fiche technique)
+- `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/wines/fiche`, `/api/aocs`, `/api/web/search`, `/api/web/fetch`, `/api/tastings`, `/api/plan/update`, `/api/version`, `/api/update/install`…)
+- `src/model.rs` — modèle de données : vins (pays, AOC, fiche technique), appellations personnalisées, dégustations (profil, photo), plan de cave (murs ajoutés + étagères à étages nommées et typées), avec migration automatique des anciens plans
+- `src/web_import.rs` — import web : recherche (DuckDuckGo, Brave, Bing en secours), téléchargement des pages et extraction (titre, description, prix, millésime, JSON-LD)
+- `docs/fiche-technique-vierge.pdf` — modèle de fiche technique vierge
 - `photos/` — dossier créé à côté du fichier de données pour les photos des fiches de dégustation (fichiers JPEG)
 
 Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'envelopper la page dans une WebView) — l'UI est déjà responsive.
@@ -32,8 +34,34 @@ Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'enveloppe
 - **👃 Dégustation** : l'onglet s'ouvre sur **vos notes déjà prises**, toutes dépliées et rangées par vin ; bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock**, la fiche de saisie passe alors au-dessus des notes et se referme après enregistrement ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (rail horizontal Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; étoile en Y à trois branches pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
 - **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables (voir ci-dessous)
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel, et champs facultatifs **lieu d'achat** / **date du dernier achat**
+- **🏷️ Étagères nommées et typées** : nom modifiable et **type de vins** facultatif (Rouges, Blancs, Rosés, Pétillants, Mixtes, Champagnes ou texte libre) affichés sur l'étagère dans les deux vues du plan, avec les couleurs réellement rangées (voir ci-dessous)
+- **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** schématique Monde → pays → région → AOC et appellations personnalisées (voir ci-dessous)
+- **🌐 Import depuis le web** : depuis « Ajouter un vin », recherche par nom ou adresse d'une page produit → **aperçu éditable** → ajout à la cave ou ouverture dans le formulaire (voir ci-dessous)
+- **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.6.0 — Origine, import web, fiches techniques et étagères typées
+
+### 🏷️ Étagères nommées et typées
+- Chaque étagère (et îlot) porte un **nom** modifiable et un **type de vins** facultatif : Rouges, Blancs, Rosés, Pétillants, Mixtes, Champagnes (suggestions en un clic) ou texte libre (« Rouges de garde », « À boire vite »…).
+- Le nom, le type choisi et les **couleurs réellement rangées** s'affichent sur l'étagère dans la **vue de dessus** comme dans la **vue de face**.
+
+### 🌍 Origine, régions et appellations
+- **Carte d'origine** schématique : Monde → pays → région → AOC (41 pays, 410 régions, 876 appellations), avec un sélecteur pour retrouver un pays, une région ou une AOC.
+- Champs **Pays**, **Région** et **AOC** dans le formulaire du vin, avec listes d'aide en cascade (pays → régions → AOC), reconnaissance de l'appellation saisie (« appellation reconnue ✓ ») et détection automatique depuis le nom du vin ou la saisie rapide.
+- **Appellations personnalisées** : une AOC inconnue peut être ajoutée à votre liste (pays, région, niveau), puis supprimée ; elle apparaît ensuite dans la carte et les listes.
+- Chaque carte de vin en stock affiche son origine (« Bordeaux › Saint-Émilion grand cru ») avec un bouton 🌍 pour revoir la carte, et un bouton 📋 pour la fiche technique.
+
+### 🌐 Import depuis le web
+- Dans « Ajouter un vin », bouton **« Importer depuis une page web »** : recherche par nom (DuckDuckGo, puis Brave et Bing en secours) ou collage direct de l'adresse d'une page produit.
+- La page est analysée (titre, description, image, prix, millésime, producteur, données structurées) et proposée dans un **aperçu éditable** : nom, producteur, millésime, couleur devinée, prix (si affiché en euros), quantité, pays / région / AOC détectés, cépage et description.
+- Deux sorties : **« Ajouter à ma cave »** (la description devient l'histoire de la fiche technique) ou **« Ouvrir dans le formulaire »** pour compléter avant d'enregistrer.
+- Les sites qui bloquent les requêtes automatiques (403/429) affichent un message clair ; si la recherche est momentanément limitée par le moteur, l'onglet « Coller une adresse (URL) » reste disponible.
+
+### 📋 Fiche technique
+- Nouvelle fenêtre **« Fiche technique »** depuis chaque carte de vin : aperçu sur 22 lignes (nom, appellation, millésime, couleur, % alcool, contenance, pays, régions, classification, propriété, cépage(s), sol, type de vin, vinification, vieillissement, accords, saison, histoire, prix d'achat, prix de vente estimé, durée de vie, notes) et 14 champs à compléter (alcool, contenance, classification, propriété, sol, type de vin, vinification, vieillissement, accords, saison, histoire, prix de vente, durée de vie, complément).
+- **Téléchargement PDF** (A4, prêt à imprimer) et **impression** directe ; les compléments sont enregistrés avec le vin et repris dans l'aperçu, le PDF et l'impression.
 
 ## Nouveautés v0.5.0 — Visite guidée pour les nouveaux
 

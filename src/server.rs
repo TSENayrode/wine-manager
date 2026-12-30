@@ -1,5 +1,6 @@
 
 use crate::model::*;
+use crate::web_import;
 use std::fs;
 use std::io::Cursor;
 use std::net::TcpListener;
@@ -8,6 +9,10 @@ use tiny_http::{Header, Method, Response, Server};
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const STYLE_CSS: &str = include_str!("../web/style.css");
 const APP_JS: &str = include_str!("../web/app.js");
+const GEO_DATA_JS: &str = include_str!("../web/geo-data.js");
+const GEO_MAPS_JS: &str = include_str!("../web/geo-maps.js");
+const GEO_JS: &str = include_str!("../web/geo.js");
+const FICHE_JS: &str = include_str!("../web/fiche.js");
 const FAVICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -30,6 +35,10 @@ pub fn serve() {
             (Method::Get, "/") | (Method::Get, "/index.html") => html_resp(INDEX_HTML),
             (Method::Get, "/style.css") => css_resp(STYLE_CSS),
             (Method::Get, "/app.js") => js_resp(APP_JS),
+            (Method::Get, "/geo-data.js") => js_resp(GEO_DATA_JS),
+            (Method::Get, "/geo-maps.js") => js_resp(GEO_MAPS_JS),
+            (Method::Get, "/geo.js") => js_resp(GEO_JS),
+            (Method::Get, "/fiche.js") => js_resp(FICHE_JS),
             (Method::Get, "/favicon.png") => Response::from_data(FAVICON_PNG.to_vec()).with_header(header("image/png")),
             (Method::Get, "/api/wines") => json_resp(api_wines()),
             (Method::Get, "/api/tastings") => json_resp(api_tastings()),
@@ -40,6 +49,11 @@ pub fn serve() {
             (Method::Post, "/api/wines/update") => json_resp(api_update_wine(&body)),
             (Method::Post, "/api/wines/delete") => json_resp(api_delete(&body)),
             (Method::Post, "/api/wines/delta") => json_resp(api_delta(&body)),
+            (Method::Post, "/api/wines/fiche") => json_resp(api_wine_fiche(&body)),
+            (Method::Post, "/api/web/search") => json_resp(web_import::search(&body)),
+            (Method::Post, "/api/web/fetch") => json_resp(web_import::fetch(&body)),
+            (Method::Post, "/api/aocs") => json_resp(api_add_aoc(&body)),
+            (Method::Post, "/api/aocs/delete") => json_resp(api_delete_aoc(&body)),
             (Method::Post, "/api/tastings") => json_resp(api_add_tasting(&body)),
             (Method::Post, "/api/tastings/delete") => json_resp(api_delete_tasting(&body)),
             (Method::Post, "/api/tastings/photo") => json_resp(api_save_tasting_photo(&body)),
@@ -74,6 +88,7 @@ fn api_state() -> String {
     d.plan.plan.migrate();
     serde_json::to_string(&serde_json::json!({
         "wines": d.wines, "tastings": d.tastings, "plan": d.plan.plan,
+        "custom_aocs": d.custom_aocs,
         "year": current_year(), "today": today(),
     })).unwrap_or_else(|_| "{}".into())
 }
@@ -95,6 +110,8 @@ fn api_add_wine(body: &str) -> String {
         producer: v["producer"].as_str().unwrap_or("").to_string(),
         vintage: v["vintage"].as_i64().unwrap_or(2021) as i32,
         region: v["region"].as_str().unwrap_or("").to_string(),
+        country: short_text(&v["country"], 60),
+        aoc: short_text(&v["aoc"], 90),
         color: v["color"].as_str().unwrap_or("Rouge").to_string(),
         grape: v["grape"].as_str().unwrap_or("").to_string(),
         quantity: v["quantity"].as_i64().unwrap_or(1) as i32,
@@ -106,6 +123,7 @@ fn api_add_wine(body: &str) -> String {
         notes: v["notes"].as_str().unwrap_or("").to_string(),
         bought_where: short_text(&v["bought_where"], 120),
         bought_date: short_text(&v["bought_date"], 10),
+        fiche: FicheTechnique::default(),
     };
     if wine.name.trim().is_empty() { return err("Le nom du vin est obligatoire."); }
     d.wines.push(wine);
@@ -121,6 +139,8 @@ fn api_update_wine(body: &str) -> String {
         w.producer = v["producer"].as_str().unwrap_or(&w.producer.clone()).to_string();
         w.vintage = v["vintage"].as_i64().unwrap_or(w.vintage as i64) as i32;
         w.region = v["region"].as_str().unwrap_or(&w.region.clone()).to_string();
+        if v.get("country").is_some() { w.country = short_text(&v["country"], 60); }
+        if v.get("aoc").is_some() { w.aoc = short_text(&v["aoc"], 90); }
         w.color = v["color"].as_str().unwrap_or(&w.color.clone()).to_string();
         w.grape = v["grape"].as_str().unwrap_or(&w.grape.clone()).to_string();
         w.quantity = v["quantity"].as_i64().unwrap_or(w.quantity as i64) as i32;
@@ -135,6 +155,64 @@ fn api_update_wine(body: &str) -> String {
     }
     save(&d);
     ok("Vin modifié ✓")
+}
+/// Enregistre les compléments de la fiche technique d'un vin (champs texte du modèle « Fiche technique »).
+fn api_wine_fiche(body: &str) -> String {
+    let v = parse_body(body);
+    let id = v["id"].as_u64().unwrap_or(0);
+    let f = &v["fiche"];
+    let long = |k: &str, max: usize, cur: &str| -> String {
+        if f.get(k).is_some() { short_text(&f[k], max) } else { cur.to_string() }
+    };
+    let mut d = load();
+    let Some(w) = d.wines.iter_mut().find(|w| same_id(w.id, id)) else { return err("Vin introuvable."); };
+    let cur = w.fiche.clone();
+    w.fiche = FicheTechnique {
+        complement: long("complement", 80, &cur.complement),
+        alcool: long("alcool", 12, &cur.alcool),
+        contenance: long("contenance", 12, &cur.contenance),
+        classification: long("classification", 100, &cur.classification),
+        propriete: long("propriete", 160, &cur.propriete),
+        sol: long("sol", 160, &cur.sol),
+        type_vin: long("type_vin", 80, &cur.type_vin),
+        vinification: long("vinification", 400, &cur.vinification),
+        vieillissement: long("vieillissement", 300, &cur.vieillissement),
+        accords: long("accords", 300, &cur.accords),
+        saison: long("saison", 120, &cur.saison),
+        histoire: long("histoire", 2000, &cur.histoire),
+        prix_vente: long("prix_vente", 20, &cur.prix_vente),
+        duree_vie: long("duree_vie", 20, &cur.duree_vie),
+    };
+    let wine = w.clone();
+    save(&d);
+    serde_json::json!({"ok": true, "wine": wine}).to_string()
+}
+/// Ajoute une appellation personnalisée (choisie ensuite dans le sélecteur d'origine, comme les AOC intégrées).
+fn api_add_aoc(body: &str) -> String {
+    let v = parse_body(body);
+    let name = short_text(&v["name"], 80);
+    if name.is_empty() { return err("Le nom de l’AOC est obligatoire."); }
+    let mut d = load();
+    if d.custom_aocs.iter().any(|a| a.name.eq_ignore_ascii_case(&name)) { return err("Cette AOC est déjà dans votre liste."); }
+    let aoc = CustomAoc {
+        id: next_id(),
+        name,
+        country: short_text(&v["country"], 60),
+        region: short_text(&v["region"], 60),
+        level: short_text(&v["level"], 30),
+        desc: short_text(&v["desc"], 300),
+    };
+    d.custom_aocs.push(aoc.clone());
+    save(&d);
+    serde_json::json!({"ok": true, "aoc": aoc}).to_string()
+}
+fn api_delete_aoc(body: &str) -> String {
+    let v = parse_body(body);
+    let id = v["id"].as_u64().unwrap_or(0);
+    let mut d = load();
+    d.custom_aocs.retain(|a| a.id != id);
+    save(&d);
+    ok("AOC supprimée ✓")
 }
 fn api_delete(body: &str) -> String {
     let v = parse_body(body);

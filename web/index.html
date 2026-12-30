@@ -283,7 +283,7 @@
               <div class="grid-3">
                 <label class="field"><span>Millésime</span><input id="qwVintage" type="number" min="1900" max="2100" value="2021"></label>
                 <label class="field"><span>Couleur</span><select id="qwColor"><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option></select></label>
-                <label class="field"><span>Région</span><input id="qwRegion" placeholder="Ex. Bordeaux"></label>
+                <label class="field"><span>Région</span><input id="qwRegion" placeholder="Ex. Bordeaux" list="regionListQw" autocomplete="off"><datalist id="regionListQw"></datalist></label>
               </div>
               <div class="grid-2">
                 <label class="field"><span>Producteur <small>(facultatif)</small></span><input id="qwProducer" placeholder="Ex. Domaine X"></label>
@@ -357,15 +357,27 @@
           </div>
 
           <aside class="editor-side">
+            <h4>🏷️ Mes étagères et leur contenu</h4>
+            <div id="shelfIndex" class="shelf-index"></div>
             <div id="shelfEditor"></div>
             <h4>📍 Où est chaque vin ?</h4>
             <div id="planLegend"></div>
+            <datalist id="shelfKindList"><option value="Rouges"></option><option value="Blancs"></option><option value="Rosés"></option><option value="Pétillants"></option><option value="Mixtes"></option><option value="Champagnes"></option><option value="Rouges de garde"></option><option value="Blancs secs"></option><option value="Vins de garde"></option><option value="À boire vite"></option><option value="À boire jeune"></option><option value="Grandes bouteilles"></option></datalist>
           </aside>
         </div>
       </div>
     </section>
     <!-- ADD -->
     <section id="tab-add" class="tab">
+      <div class="card import-card" id="importCard">
+        <div class="card-head">
+          <h3>🌐 Importer depuis le web</h3>
+          <span class="muted">Recherche ou page produit</span>
+        </div>
+        <p class="hint">Trouvez un vin sur un site de domaine ou de caviste en ligne : Wine Manager lit la page (nom, producteur, millésime, prix, origine) et vous laisse tout vérifier avant de l’ajouter à votre cave.</p>
+        <button type="button" class="btn btn-ghost" id="openWebImportBtn">🌐 Importer depuis une page web</button>
+      </div>
+
       <form id="wineForm" class="card form-card">
         <input type="hidden" id="fId">
         <h3 id="formTitle">🍷 Nouveau vin</h3>
@@ -376,7 +388,6 @@
         <div class="grid-3">
           <label class="field"><span>Millésime</span><input id="fVintage" type="number" value="2021"></label>
           <label class="field"><span>Couleur</span><select id="fColor"><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option></select></label>
-          <label class="field"><span>Région</span><input id="fRegion" placeholder="Ex. Loire, Bordeaux…" list="regionList"><datalist id="regionList"><option value="Alsace"></option><option value="Beaujolais"></option><option value="Bordeaux"></option><option value="Bourgogne"></option><option value="Champagne"></option><option value="Languedoc"></option><option value="Loire"></option><option value="Provence"></option><option value="Rhône"></option><option value="Savoie"></option><option value="Sud-Ouest"></option><option value="Allemagne"></option><option value="Italie"></option><option value="Espagne"></option><option value="Portugal"></option></datalist></label>
           <label class="field"><span>Forme de la bouteille</span><select id="fShape">
             <option value="auto">Auto (selon la région)</option>
             <option value="alsace">Flûte alsacienne</option>
@@ -388,6 +399,21 @@
           </select></label>
         </div>
         <label class="field"><span>Cépages</span><input id="fGrape" placeholder="Ex. Pinot Noir, Chardonnay"></label>
+
+        <h4>Origine</h4>
+        <div class="origin-picker" id="originPicker">
+          <div class="origin-grid">
+            <label class="field"><span>Pays <small>(facultatif)</small></span><input id="fCountry" placeholder="Ex. France" list="countryList" autocomplete="off"></label>
+            <label class="field"><span>Région viticole</span><input id="fRegion" placeholder="Ex. Bordeaux" list="regionList" autocomplete="off"></label>
+            <label class="field"><span>Appellation / AOC <small>(facultatif)</small></span><input id="fAoc" placeholder="Ex. Saint-Émilion grand cru" list="aocList" autocomplete="off"></label>
+            <div class="field origin-map-field"><span>&nbsp;</span><button type="button" class="btn btn-ghost" id="fOriginMapBtn">🌍 Voir sur la carte</button></div>
+          </div>
+          <div class="origin-picker-foot">
+            <span class="hint" id="fOriginHint">Tapez un pays, une région ou une appellation : les suggestions s’adaptent. « Voir sur la carte » ouvre la carte du monde viticole.</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="fAddAocBtn" hidden>＋ Ajouter cette AOC à la liste</button>
+          </div>
+          <datalist id="countryList"></datalist><datalist id="regionList"></datalist><datalist id="aocList"></datalist>
+        </div>
 
         <h4>Stock & prix</h4>
         <div class="grid-2">
@@ -527,6 +553,102 @@
     </form>
   </div>
 </div>
+<!-- Fenêtre « Importer depuis le web » : recherche / URL → aperçu éditable → ajout à la cave -->
+<div id="webWineModal" class="web-modal" hidden role="dialog" aria-modal="true" aria-labelledby="webTitle">
+  <div class="web-scrim" data-web-close></div>
+  <div class="web-box">
+    <div class="web-head">
+      <div class="origin-head-txt">
+        <span class="origin-kicker">🌐 Import web</span>
+        <h3 id="webTitle">Importer un vin depuis le web</h3>
+        <div class="origin-wine">Cherchez un vin ou collez l’adresse d’une page produit (site de domaine, caviste en ligne…).</div>
+      </div>
+      <button type="button" class="origin-close" data-web-close aria-label="Fermer l’import web">✕</button>
+    </div>
+    <div class="web-tabs" role="tablist" aria-label="Méthode d’import">
+      <button type="button" class="web-tab active" data-web-tab="search" role="tab" aria-selected="true">🔍 Rechercher un vin</button>
+      <button type="button" class="web-tab" data-web-tab="url" role="tab" aria-selected="false">🔗 Coller une adresse (URL)</button>
+    </div>
+    <div class="web-scroll">
+      <div class="web-pane" id="webPaneSearch">
+        <form id="webSearchForm" class="web-search-row" autocomplete="off">
+          <input id="webSearchInput" type="search" placeholder="Ex. Château Margaux 2015 prix" aria-label="Recherche web">
+          <button type="submit" class="btn btn-primary" id="webSearchBtn">Rechercher</button>
+        </form>
+        <p class="hint" id="webSearchHint">La recherche interroge DuckDuckGo, puis Brave et Bing en secours : une connexion Internet est nécessaire.</p>
+        <div id="webSearchResults" class="web-results"></div>
+      </div>
+      <div class="web-pane" id="webPaneUrl" hidden>
+        <form id="webUrlForm" class="web-search-row" autocomplete="off">
+          <input id="webUrlInput" type="url" placeholder="https://www.exemple.fr/vin/..." aria-label="Adresse de la page">
+          <button type="submit" class="btn btn-primary" id="webFetchBtn">Analyser la page</button>
+        </form>
+        <p class="hint" id="webUrlHint">Collez l’adresse d’une page produit : nom du vin, producteur, millésime, prix, description et origine si la page les fournit.</p>
+      </div>
+      <div id="webPreview" class="web-preview" hidden></div>
+      <datalist id="webCountryList"></datalist><datalist id="webRegionList"></datalist><datalist id="webAocList"></datalist>
+    </div>
+    <div class="web-foot">
+      <span class="hint web-foot-hint">Vérifiez les informations avant d’ajouter le vin : tous les champs sont modifiables.</span>
+      <div class="web-actions">
+        <button type="button" class="btn btn-ghost" id="webOpenFormBtn" hidden>✏️ Ouvrir dans le formulaire</button>
+        <button type="button" class="btn btn-primary" id="webAddBtn" hidden>✅ Ajouter à ma cave</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Fenêtre « Fiche technique » : aperçu + champs à compléter, PDF et impression -->
+<div id="ficheModal" class="fiche-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ficheTitle">
+  <div class="fiche-scrim" data-fiche-close></div>
+  <div class="fiche-box">
+    <div class="fiche-head">
+      <div class="origin-head-txt">
+        <span class="origin-kicker">📋 Fiche technique</span>
+        <h3 id="ficheTitle">Fiche technique du vin</h3>
+        <div id="ficheSub" class="origin-wine"></div>
+      </div>
+      <button type="button" class="origin-close" data-fiche-close aria-label="Fermer la fiche technique">✕</button>
+    </div>
+    <div class="fiche-body">
+      <div class="fiche-preview"><div class="fiche-paper" id="fichePreview"></div></div>
+      <div class="fiche-fields" id="ficheFields"></div>
+    </div>
+    <div class="fiche-foot">
+      <span class="hint fiche-foot-hint">Les champs Nom, Millésime, Couleur, Pays, Région, Cépage, Prix d’achat et Notes se modifient avec « ✏️ Modifier » sur la carte du vin. Les compléments saisis ici sont enregistrés avec le vin et repris dans le PDF et à l’impression.</span>
+      <div class="fiche-actions">
+        <button type="button" class="btn btn-primary" id="ficheSaveBtn">💾 Enregistrer</button>
+        <button type="button" class="btn btn-ghost" id="fichePdfBtn">⬇️ Télécharger le PDF</button>
+        <button type="button" class="btn btn-ghost" id="fichePrintBtn">🖨️ Imprimer</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Fenêtre « Origine du vin » : carte du monde → pays → région → AOC -->
+<div id="originModal" class="origin-modal" hidden role="dialog" aria-modal="true" aria-labelledby="originTitle">
+  <div class="origin-scrim"></div>
+  <div class="origin-box">
+    <div class="origin-head">
+      <div class="origin-head-txt">
+        <span class="origin-kicker">🌍 Carte d’origine</span>
+        <h3 id="originTitle">🌍 Origine du vin</h3>
+        <div id="originWine" class="origin-wine"></div>
+      </div>
+      <button type="button" class="origin-close" aria-label="Fermer la carte d’origine">✕</button>
+    </div>
+    <div id="originCrumbs" class="origin-crumbs"></div>
+    <div class="origin-body">
+      <div id="originMap" class="origin-map"></div>
+      <div id="originSide" class="origin-side"></div>
+    </div>
+    <div class="origin-foot">
+      <span class="hint origin-foot-hint">🌍 Monde → pays → région → AOC : cliquez pour explorer, ou utilisez les listes à droite.</span>
+      <button type="button" class="btn btn-primary" id="originPickBtn" hidden>✓ Choisir cette origine</button>
+    </div>
+  </div>
+</div>
+
 <!-- Visite guidée (tutoriel pour les nouveaux) -->
 <div id="tour" class="tour" hidden role="dialog" aria-modal="true" aria-labelledby="tourTitle">
   <div id="tourSpot" class="tour-spot" hidden></div>
@@ -549,6 +671,10 @@
     </div>
   </div>
 </div>
+<script src="/geo-data.js"></script>
+<script src="/geo-maps.js"></script>
+<script src="/geo.js"></script>
+<script src="/fiche.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
