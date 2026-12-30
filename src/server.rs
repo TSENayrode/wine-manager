@@ -63,7 +63,8 @@ fn json_resp(s: String) -> Response<Cursor<Vec<u8>>> {
 }
 
 fn api_state() -> String {
-    let d = load();
+    let mut d = load();
+    d.plan.plan.migrate();
     serde_json::to_string(&serde_json::json!({
         "wines": d.wines, "tastings": d.tastings, "plan": d.plan.plan,
         "year": current_year(), "today": today(),
@@ -93,6 +94,7 @@ fn api_add_wine(body: &str) -> String {
         price: v["price"].as_f64().unwrap_or(0.0),
         apogee_start: v["apogee_start"].as_i64().unwrap_or((current_year() + 2) as i64) as i32,
         drink_until: v["drink_until"].as_i64().unwrap_or((current_year() + 8) as i64) as i32,
+        bottle_shape: v["bottle_shape"].as_str().unwrap_or("").to_string(),
         location: v["location"].as_str().unwrap_or("").to_string(),
         notes: v["notes"].as_str().unwrap_or("").to_string(),
     };
@@ -116,6 +118,7 @@ fn api_update_wine(body: &str) -> String {
         w.price = v["price"].as_f64().unwrap_or(w.price);
         w.apogee_start = v["apogee_start"].as_i64().unwrap_or(w.apogee_start as i64) as i32;
         w.drink_until = v["drink_until"].as_i64().unwrap_or(w.drink_until as i64) as i32;
+        w.bottle_shape = v["bottle_shape"].as_str().unwrap_or(&w.bottle_shape.clone()).to_string();
         w.location = v["location"].as_str().unwrap_or(&w.location.clone()).to_string();
         w.notes = v["notes"].as_str().unwrap_or(&w.notes.clone()).to_string();
     }
@@ -128,6 +131,7 @@ fn api_delete(body: &str) -> String {
     let mut d = load();
     d.wines.retain(|w| w.id != id);
     for c in d.plan.plan.cells.iter_mut() { if c.wine_id == Some(id) { c.wine_id = None; } }
+    for sh in d.plan.plan.shelves.iter_mut() { for sid in sh.slot_wine_ids.iter_mut() { if *sid == Some(id) { *sid = None; } } }
     save(&d);
     ok("Vin supprimé ✓")
 }
@@ -170,9 +174,18 @@ fn api_delete_tasting(body: &str) -> String {
 fn api_update_plan(body: &str) -> String {
     let v = parse_body(body);
     let mut d = load();
-    if let Ok(plan) = serde_json::from_value::<CavePlan>(v["plan"].clone()) {
+    if let Ok(mut plan) = serde_json::from_value::<CavePlan>(v["plan"].clone()) {
+        plan.migrate();
         d.plan.plan = plan;
-        // sync wine locations from cells
+        // sync wine locations from shelves + legacy cells
+        let shelves = d.plan.plan.shelves.clone();
+        for sh in &shelves {
+            for (i, wid_opt) in sh.slot_wine_ids.iter().enumerate() {
+                let Some(wid) = wid_opt else { continue };
+                let loc = format!("{} · emplacement {}", sh.label, i + 1);
+                if let Some(w) = d.wines.iter_mut().find(|w| w.id == *wid) { w.location = loc; }
+            }
+        }
         let cells = d.plan.plan.cells.clone();
         for cell in &cells {
             if let Some(wid) = cell.wine_id {

@@ -153,24 +153,43 @@
       </div>
     </section>
 
-    <!-- PLAN -->
+    <!-- PLAN LIBRE -->
     <section id="tab-plan" class="tab">
       <div class="card">
-        <label class="field"><span>Nom de la cave / du casier</span><input id="planName" type="text"></label>
-        <div class="grid-2">
-          <label class="field"><span>Lignes</span><input id="planRows" type="number" min="1" max="12"></label>
-          <label class="field"><span>Colonnes</span><input id="planCols" type="number" min="1" max="12"></label>
+        <div class="card-head">
+          <h3>🗺️ Plan de cave libre</h3>
+          <span class="muted" id="planSummary"></span>
         </div>
-        <div class="actions-row">
-          <button class="btn btn-primary" id="resizePlanBtn" type="button">Redimensionner</button>
-          <button class="btn btn-ghost" id="resetNamesBtn" type="button">Réinitialiser les noms</button>
-          <button class="btn btn-gold" id="savePlanBtn" type="button">💾 Sauvegarder</button>
+        <label class="field"><span>Nom de la cave / du casier</span><input id="planName" type="text" placeholder="Ex. Ma cave — couloir"></label>
+        <p class="hint">Canevas **entièrement libre** : ajoutez vos étagères et casiers où vous voulez, déplacez-les, changez leur taille, puis cliquez un emplacement pour y ranger un vin. Tout est sauvegardé automatiquement.</p>
+
+        <div class="editor-toolbar">
+          <button class="btn btn-primary" id="addShelfHBtn" type="button">➕ Étagère horizontale</button>
+          <button class="btn btn-primary" id="addShelfVBtn" type="button">➕ Colonne verticale</button>
+          <button class="btn btn-ghost" id="addCaseBtn" type="button">⬜ Casier libre (1 bouteille)</button>
+          <button class="btn btn-ghost" id="clearPlanBtn" type="button">🗑️ Tout effacer</button>
         </div>
-        <p class="hint">Astuce : 4×6 = casier classique, 6×8 = grande cave, 3×4 = petit rangement. Cliquez une case pour y placer le vin sélectionné, re-cliquez pour la libérer.</p>
-        <label class="field"><span>Vin à placer</span><select id="planWine"></select></label>
+
+        <div class="editor-grid">
+          <div>
+            <div class="canvas-wrap">
+              <div id="caveCanvas" class="cave-canvas" aria-label="Canevas de la cave"></div>
+              <div id="canvasEmpty" class="canvas-empty" hidden>
+                <div class="canvas-empty-icon">🍾</div>
+                <p><b>Votre cave est vide.</b></p>
+                <p class="hint">Ajoutez une étagère ci-dessus pour commencer à dessiner votre cave.</p>
+              </div>
+            </div>
+            <p class="hint" id="planHint">Glissez une étagère pour la déplacer. Cliquez un emplacement pour y placer le vin sélectionné (re-cliquez pour le retirer).</p>
+          </div>
+          <aside class="editor-side">
+            <label class="field"><span>Vin à placer</span><select id="planWine"></select></label>
+            <div id="shelfEditor"></div>
+            <h4>Vin → emplacement</h4>
+            <div id="planLegend"></div>
+          </aside>
+        </div>
       </div>
-      <div class="card"><div id="planGrid" class="plan-grid"></div></div>
-      <div class="card"><h3>Vin → emplacement</h3><div id="planLegend"></div></div>
     </section>
 
     <!-- ADD -->
@@ -185,7 +204,16 @@
         <div class="grid-3">
           <label class="field"><span>Millésime</span><input id="fVintage" type="number" value="2021"></label>
           <label class="field"><span>Couleur</span><select id="fColor"><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option></select></label>
-          <label class="field"><span>Région</span><input id="fRegion" placeholder="Ex. Loire, Bordeaux…"></label>
+          <label class="field"><span>Région</span><input id="fRegion" placeholder="Ex. Loire, Bordeaux…" list="regionList"><datalist id="regionList"><option value="Alsace"></option><option value="Beaujolais"></option><option value="Bordeaux"></option><option value="Bourgogne"></option><option value="Champagne"></option><option value="Languedoc"></option><option value="Loire"></option><option value="Provence"></option><option value="Rhône"></option><option value="Savoie"></option><option value="Sud-Ouest"></option><option value="Allemagne"></option><option value="Italie"></option><option value="Espagne"></option><option value="Portugal"></option></datalist></label>
+          <label class="field"><span>Forme de la bouteille</span><select id="fShape">
+            <option value="auto">Auto (selon la région)</option>
+            <option value="alsace">Flûte alsacienne</option>
+            <option value="bordelaise">Bordelaise</option>
+            <option value="bourgogne">Bourgogne</option>
+            <option value="champagne">Champagne</option>
+            <option value="provence">Provençale</option>
+            <option value="flute">Flûte / italienne</option>
+          </select></label>
         </div>
         <label class="field"><span>Cépages</span><input id="fGrape" placeholder="Ex. Pinot Noir, Chardonnay"></label>
 

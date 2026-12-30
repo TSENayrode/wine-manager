@@ -180,3 +180,47 @@ input,select,textarea{font:inherit}
 @media (max-width:520px){.stats-grid{grid-template-columns:1fr 1fr}.wine-card{gap:10px;padding:14px}.bottle-body{min-height:96px;width:38px}}
 
 .brand-icon-img{width:54px;height:54px;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.35);flex:0 0 54px}
+
+/* ---- Bouteilles par région (SVG inline) ---- */
+.bottle-svg{flex:0 0 auto;display:block}
+.bottle-svg .lbl-rect{fill:#f7efdc;stroke:#c8a55c;stroke-width:1.4}
+.bottle-svg .lbl-line{stroke:#9a8b74;stroke-width:2;stroke-linecap:round}
+.alert-bottle{flex:0 0 46px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.alert-bottle .vintage{font-size:11px;font-weight:800;color:#7a4a52;background:#fff;border:1px solid #f0d5d5;border-radius:999px;padding:1px 7px}
+.urgent-row{display:flex;gap:14px;align-items:center;padding:12px 0;border-top:1px solid #f3d3d3}
+.urgent-row:first-of-type{border-top:0}
+@media (max-width:520px){.alert-bottle{flex-basis:38px}}
+
+/* ---- Éditeur de cave libre ---- */
+.editor-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
+.editor-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.cave-canvas{position:relative;width:100%;aspect-ratio:1/1;background:linear-gradient(180deg,#fbf6ea,#f3ead6);border:1.5px dashed #cfc0a4;border-radius:16px;overflow:hidden;touch-action:none}
+.cave-canvas.dragging{cursor:grabbing}
+.cave-canvas::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(92,18,38,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(92,18,38,.05) 1px,transparent 1px);background-size:10% 10%;pointer-events:none}
+.canvas-empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;padding:20px}
+.canvas-empty-icon{font-size:44px}
+.shelf-el{position:absolute;user-select:none}
+.shelf-bar{height:12px;border-radius:6px;background:linear-gradient(180deg,#8a5a34,#5d3a1f);box-shadow:0 2px 6px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.25);cursor:grab;position:relative;z-index:1}
+.shelf-bar.vertical{width:12px;height:100%}
+.shelf-handle{position:absolute;top:-22px;left:0;font-size:11px;font-weight:800;background:#5c1226;color:#fff;border-radius:999px;padding:2px 9px;white-space:nowrap;cursor:grab;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.shelf-handle.vertical{top:0;left:-24px;transform:rotate(-90deg);transform-origin:left center}
+.shelf-slots{position:absolute;display:flex;gap:6px;z-index:2}
+.shelf-slots.horizontal{top:-44px;left:0;right:0;justify-content:space-evenly}
+.shelf-slots.vertical{left:16px;top:0;bottom:0;flex-direction:column;justify-content:space-evenly}
+.slot{width:30px;height:30px;border-radius:9px;border:1.5px dashed #b9a888;background:rgba(255,255,255,.75);display:grid;place-items:center;font-size:11px;font-weight:800;color:#8a7a5c;cursor:pointer;padding:0}
+.slot:hover{border-color:#5c1226;color:#5c1226;background:#fff}
+.slot.filled{border-style:solid;border-color:#5c1226;color:#fff}
+.slot.filled.rouge{background:#8a1c34}.slot.filled.blanc{background:#e9c46a;color:#5b4310}.slot.filled.rose{background:#e5989b;color:#5c1a1e}.slot.filled.petillant{background:#e3c94f;color:#6b5a12}
+.slot.laid{width:34px;height:26px;border-radius:13px}
+.resize-handle{position:absolute;width:16px;height:16px;border-radius:50%;background:#c8a55c;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.3);cursor:ew-resize;z-index:3}
+.resize-handle.horizontal{right:-8px;bottom:-4px;cursor:ew-resize}
+.resize-handle.vertical{bottom:-8px;left:-2px;cursor:ns-resize}
+.shelf-el.selected .shelf-bar{outline:2px solid #c8a55c;outline-offset:2px}
+.editor-side .field{margin-bottom:8px}
+.shelf-editor-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.shelf-editor-card h4{margin:0 0 8px;color:var(--bordeaux);font-size:15px}
+.mini-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.mini-row label{font-size:12px;font-weight:700;color:#6b543a}
+.mini-row input[type=number]{width:64px;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.mini-row input[type=text]{flex:1;min-width:110px;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+@media (max-width:900px){.editor-grid{grid-template-columns:1fr}}

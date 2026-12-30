@@ -17,6 +17,8 @@ pub struct Wine {
     pub price: f64,
     pub apogee_start: i32,
     pub drink_until: i32,
+    #[serde(default)]
+    pub bottle_shape: String,
     pub location: String,
     pub notes: String,
 }
@@ -61,42 +63,71 @@ impl Tasting {
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Cell {
-    pub row: usize,
-    pub col: usize,
-    pub label: String,
-    pub wine_id: Option<u64>,
+    #[serde(default)] pub row: usize,
+    #[serde(default)] pub col: usize,
+    #[serde(default)] pub label: String,
+    #[serde(default)] pub wine_id: Option<u64>,
 }
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Shelf {
+    pub id: String,
+    #[serde(default)] pub label: String,
+    /// Orientation: "horizontal" (étagère) ou "vertical" (colonne de casiers)
+    #[serde(default = "default_orientation")] pub orientation: String,
+    /// Position en % dans le canevas carré (0..100)
+    #[serde(default)] pub x: f64,
+    #[serde(default)] pub y: f64,
+    /// Longueur en % (largeur si horizontal, hauteur si vertical)
+    #[serde(default = "default_len")] pub length: f64,
+    /// Nombre d'emplacements (bouteilles) dans cette étagère
+    #[serde(default = "default_slots")] pub slots: usize,
+    /// Emplacement par index : wine_id ou null
+    #[serde(default)] pub slot_wine_ids: Vec<Option<u64>>,
+}
+fn default_orientation() -> String { "horizontal".to_string() }
+fn default_len() -> f64 { 62.0 }
+fn default_slots() -> usize { 4 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct CavePlan {
     pub name: String,
-    pub rows: usize,
-    pub cols: usize,
-    pub cells: Vec<Cell>,
+    // --- champs hérités (anciennes grilles) : conservés pour compatibilité des JSON existants ---
+    #[serde(default)] pub rows: usize,
+    #[serde(default)] pub cols: usize,
+    #[serde(default)] pub cells: Vec<Cell>,
+    // --- nouveau plan libre ---
+    #[serde(default)] pub shelves: Vec<Shelf>,
 }
 impl CavePlan {
-    pub fn new(name: &str, rows: usize, cols: usize) -> Self {
-        let mut cells = Vec::new();
-        let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        for r in 0..rows {
-            for c in 0..cols {
-                let l = letters.chars().nth(r).unwrap_or('?');
-                cells.push(Cell { row: r, col: c, label: format!("{}{}", l, c + 1), wine_id: None });
-            }
-        }
-        Self { name: name.into(), rows, cols, cells }
+    pub fn new(name: &str, _rows: usize, _cols: usize) -> Self {
+        Self { name: name.into(), rows: 0, cols: 0, cells: Vec::new(), shelves: Vec::new() }
     }
-    pub fn resize(&mut self, rows: usize, cols: usize) {
-        let old = std::mem::take(&mut self.cells);
-        let mut fresh = CavePlan::new(&self.name.clone(), rows, cols);
-        for cell in fresh.cells.iter_mut() {
-            if let Some(o) = old.iter().find(|o| o.row == cell.row && o.col == cell.col) {
-                cell.wine_id = o.wine_id;
-                if !o.label.is_empty() { cell.label = o.label.clone(); }
-            }
+    /// Convertit une ancienne grille en étagères (une par ligne) si besoin.
+    pub fn migrate(&mut self) {
+        if !self.shelves.is_empty() || self.cells.is_empty() { return; }
+        let max_row = self.cells.iter().map(|c| c.row).max().unwrap_or(0);
+        let mut shelves = Vec::new();
+        for r in 0..=max_row {
+            let mut row_cells: Vec<&Cell> = self.cells.iter().filter(|c| c.row == r).collect();
+            row_cells.sort_by_key(|c| c.col);
+            if row_cells.is_empty() { continue; }
+            let n = row_cells.len();
+            let slot_wine_ids = row_cells.iter().map(|c| c.wine_id).collect();
+            shelves.push(Shelf {
+                id: format!("shelf-{}", r + 1),
+                label: format!("Étagère {}", r + 1),
+                orientation: "horizontal".to_string(),
+                x: 8.0,
+                y: 8.0 + (r as f64) * 22.0,
+                length: 84.0,
+                slots: n,
+                slot_wine_ids,
+            });
         }
-        self.cells = fresh.cells;
-        self.rows = rows; self.cols = cols;
+        self.shelves = shelves;
+        self.cells = Vec::new();
+        self.rows = 0; self.cols = 0;
     }
 }
 
@@ -115,7 +146,7 @@ impl Default for CavePlanData {
 pub fn data_path() -> PathBuf { PathBuf::from("wine_manager_data.json") }
 pub fn load() -> Data {
     if let Ok(s) = fs::read_to_string(data_path()) {
-        if let Ok(d) = serde_json::from_str::<Data>(&s) { return d; }
+        if let Ok(mut d) = serde_json::from_str::<Data>(&s) { d.plan.plan.migrate(); return d; }
     }
     sample()
 }
@@ -130,18 +161,18 @@ pub fn next_id() -> u64 {
 }
 
 pub fn sample() -> Data {
-    let mut plan = CavePlan::new("Ma cave — casier principal", 4, 6);
-    let wines = vec![
-        Wine { id: 1, name: "Château Margaux".into(), producer: "Château Margaux".into(), vintage: 2015, region: "Margaux, Bordeaux".into(), color: "Rouge".into(), grape: "Cabernet Sauvignon, Merlot".into(), quantity: 3, price: 650.0, apogee_start: 2025, drink_until: 2035, location: "A1".into(), notes: "Grand cru classé. Carafer 1h avant dégustation.".into() },
-        Wine { id: 2, name: "Bourgogne Pinot Noir".into(), producer: "Domaine inventé".into(), vintage: 2019, region: "Côte de Nuits".into(), color: "Rouge".into(), grape: "Pinot Noir".into(), quantity: 6, price: 45.0, apogee_start: 2023, drink_until: 2027, location: "B2".into(), notes: "À boire jeune, servir à 16°C.".into() },
-        Wine { id: 3, name: "Sancerre Les Caillottes".into(), producer: "Domaine Vacheron (ex.)".into(), vintage: 2022, region: "Loire".into(), color: "Blanc".into(), grape: "Sauvignon Blanc".into(), quantity: 4, price: 28.0, apogee_start: 2024, drink_until: 2028, location: "C3".into(), notes: "Servir frais, idéal sur fruits de mer.".into() },
-        Wine { id: 4, name: "Champagne Brut Réserve".into(), producer: "Coopérative (ex.)".into(), vintage: 2018, region: "Champagne".into(), color: "Pétillant".into(), grape: "Pinot Noir, Chardonnay".into(), quantity: 2, price: 55.0, apogee_start: 2022, drink_until: 2030, location: "D6".into(), notes: "Bulles fines. Lot dégusté le 31/12 visé.".into() },
-        Wine { id: 5, name: "Spätburgunder QbA".into(), producer: "Test".into(), vintage: 2020, region: "Baden".into(), color: "Rouge".into(), grape: "Pinot Noir".into(), quantity: 1, price: 18.0, apogee_start: 2023, drink_until: 2026, location: "—".into(), notes: "Fin de fenêtre proche : à boire en priorité.".into() },
+    let mut plan = CavePlan::new("Ma cave — plan libre", 0, 0);
+    plan.shelves = vec![
+        Shelf { id: "shelf-1".into(), label: "Étagère du haut".into(), orientation: "horizontal".into(), x: 8.0, y: 10.0, length: 84.0, slots: 4, slot_wine_ids: vec![Some(1), Some(2), None, None] },
+        Shelf { id: "shelf-2".into(), label: "Étagère du bas".into(), orientation: "horizontal".into(), x: 8.0, y: 52.0, length: 84.0, slots: 4, slot_wine_ids: vec![Some(3), None, Some(4), None] },
     ];
-    for (idx, cell) in plan.cells.iter_mut().enumerate() {
-        let wine_idx = match idx { 0 => Some(0), 7 => Some(1), 14 => Some(2), 23 => Some(3), _ => None };
-        if let Some(wi) = wine_idx { cell.wine_id = Some(wines[wi].id); }
-    }
+    let wines = vec![
+        Wine { id: 1, name: "Château Exemple Rouge".into(), producer: "Domaine Exemple".into(), vintage: 2018, region: "Bordeaux".into(), color: "Rouge".into(), grape: "Cabernet Sauvignon".into(), quantity: 3, price: 24.0, apogee_start: 2024, drink_until: 2030, bottle_shape: "bordelaise".into(), location: "Étagère du haut · emplacement 1".into(), notes: "Exemple — remplacez par vos vins.".into() },
+        Wine { id: 2, name: "Pinot Noir Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2020, region: "Bourgogne".into(), color: "Rouge".into(), grape: "Pinot Noir".into(), quantity: 2, price: 38.0, apogee_start: 2024, drink_until: 2028, bottle_shape: "bourgogne".into(), location: "Étagère du haut · emplacement 2".into(), notes: String::new() },
+        Wine { id: 3, name: "Côtes du Rhône Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2019, region: "Rhône".into(), color: "Rouge".into(), grape: "Grenache, Syrah".into(), quantity: 4, price: 18.0, apogee_start: 2023, drink_until: 2027, bottle_shape: "bordelaise".into(), location: "Étagère du bas · emplacement 1".into(), notes: String::new() },
+        Wine { id: 4, name: "Brut Exemple".into(), producer: "Maison Exemple".into(), vintage: 2019, region: "Champagne".into(), color: "Pétillant".into(), grape: "Pinot Noir, Chardonnay".into(), quantity: 1, price: 45.0, apogee_start: 2022, drink_until: 2028, bottle_shape: "champagne".into(), location: "Étagère du bas · emplacement 3".into(), notes: String::new() },
+        Wine { id: 5, name: "Riesling Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2021, region: "Alsace".into(), color: "Blanc".into(), grape: "Riesling".into(), quantity: 2, price: 16.0, apogee_start: 2024, drink_until: 2029, bottle_shape: "alsace".into(), location: String::new(), notes: "Flûte alsacienne — non rangé au départ.".into() },
+    ];
     Data { wines, tastings: vec![], plan: CavePlanData { plan } }
 }
 

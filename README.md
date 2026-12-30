@@ -29,3 +29,9 @@ Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'enveloppe
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel
 
 Au premier lancement, 5 vins d'exemple et un plan 4×6 sont créés.
+
+## Nouveautés v0.2.x — Plan libre & bouteilles par région
+- **Plan entièrement libre** : un canevas carré vide où vous ajoutez vos étagères horizontales, vos colonnes verticales et vos casiers libres (1 bouteille). Glissez pour déplacer, tirez la poignée dorée pour redimensionner, cliquez une étagère pour la renommer, changer son nombre d'emplacements, son orientation, la dupliquer ou la supprimer. Cliquez un emplacement pour y ranger le vin sélectionné.
+- **Bouteilles par région** : flûte alsacienne, bordelaise, bourgogne, champagne, provençale et flûte italienne — détection automatique depuis la région (Alsace, Bourgogne, Champagne, Provence, Italie…) ou choix manuel dans le formulaire du vin (« Forme de la bouteille »).
+- **Alertes « À boire en priorité »** : vraie silhouette de bouteille selon la région du vin, avec le millésime.
+- Les anciens plans en grille sont automatiquement convertis en étagères à la première ouverture.
