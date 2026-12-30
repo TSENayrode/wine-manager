@@ -54,6 +54,12 @@ pub struct Tasting {
     pub palate_notes: String,
     pub comment: String,
     pub pairing: String,
+    /// Photo de la bouteille dégustée : nom de fichier dans le dossier `photos/` (vide = aucune photo)
+    #[serde(default)] pub photo: String,
+    /// Profil du vin (branches du curseur) : 0..10, `None` pour les anciennes fiches sans profil
+    #[serde(default)] pub onctuosite: Option<f32>,
+    #[serde(default)] pub fraicheur: Option<f32>,
+    #[serde(default)] pub tanins: Option<f32>,
 }
 impl Tasting {
     pub fn overall(&self) -> f32 {
@@ -222,6 +228,8 @@ impl Default for CavePlanData {
 }
 
 pub fn data_path() -> PathBuf { PathBuf::from("wine_manager_data.json") }
+/// Dossier des photos de dégustation, à côté du fichier de données.
+pub fn photos_dir() -> PathBuf { PathBuf::from("photos") }
 pub fn load() -> Data {
     if let Ok(s) = fs::read_to_string(data_path()) {
         if let Ok(mut d) = serde_json::from_str::<Data>(&s) { d.plan.plan.migrate(); return d; }
@@ -233,10 +241,25 @@ pub fn save(data: &Data) {
 }
 pub fn current_year() -> i32 { chrono::Local::now().year() }
 pub fn today() -> String { chrono::Local::now().format("%Y-%m-%d").to_string() }
+/// Identifiant unique qui reste exact en JavaScript (<= 2^53) : microsecondes depuis 1970,
+/// rendues strictement croissantes même si deux créations tombent dans la même microseconde.
 pub fn next_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1)
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(1);
+    let mut prev = LAST.load(Ordering::Relaxed);
+    loop {
+        let next = if now > prev { now } else { prev + 1 };
+        match LAST.compare_exchange_weak(prev, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return next,
+            Err(p) => prev = p,
+        }
+    }
 }
+/// Compare deux identifiants en tolérant les anciens ids en nanosecondes
+/// que JavaScript avait arrondis à la double précision.
+pub fn same_id(a: u64, b: u64) -> bool { a == b || (a as f64) == (b as f64) }
 
 pub fn sample() -> Data {
     let mut plan = CavePlan::new("Ma cave", 0, 0);

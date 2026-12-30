@@ -7,7 +7,7 @@ Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup pl
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
-> Laisser la fenêtre console ouverte pendant l'utilisation ; fermez-la pour arrêter. Les données sont dans `wine_manager_data.json` à côté de l'exe.
+> Laisser la fenêtre console ouverte pendant l'utilisation ; fermez-la pour arrêter. Les données sont dans `wine_manager_data.json` et les photos de dégustation dans le dossier `photos/`, à côté de l'exe.
 
 Ou depuis les sources :
 ```
@@ -17,20 +17,45 @@ cargo run --release
 ## Architecture
 - `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`)
 - `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/tastings`, `/api/plan/update`…)
-- `src/model.rs` — modèle de données : vins, dégustations, plan de cave (murs ajoutés + étagères à étages), avec migration automatique des anciens plans
+- `src/model.rs` — modèle de données : vins, dégustations (profil, photo), plan de cave (murs ajoutés + étagères à étages), avec migration automatique des anciens plans
+- `photos/` — dossier créé à côté du fichier de données pour les photos des fiches de dégustation (fichiers JPEG)
 
 Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'envelopper la page dans une WebView) — l'UI est déjà responsive.
 
 ## Fonctionnalités
 - **🏠 Ma cave** : alertes « à boire en priorité », statistiques, aperçu du plan, dernières dégustations
 - **🍾 Stock & rappels** : recherche/filtre couleur, tri par urgence, fenêtre de conservation (début d'apogée → à boire avant), +/- de stock, « j'ai bu une bouteille »
-- **👃 Dégustation** : notes Visuel / Nez / Bouche sur 10 (sliders + chips d'arômes), note globale pondérée 20/35/45, étoiles, historique
+- **👃 Dégustation** : notes Visuel / Nez / Bouche sur 10 (sliders + chips d'arômes), **profil à branches** (Onctuosité ↔ Fraîcheur, + Tanins pour les rouges), **photo de la bouteille**, note globale pondérée 20/35/45 et **fiches rangées par vin** avec recherche (voir ci-dessous)
 - **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables (voir ci-dessous)
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés.
 
-## Nouveautés v0.2.x — Plan libre à deux vues & bouteilles par région
+## Nouveautés — Fiches de dégustation par vin, photo & profil à branches
+
+### 📖 Fiches rangées par vin
+- L'historique de l'onglet **Déguster** regroupe les dégustations **par vin** : une ligne par vin (photo ou initiale colorée, nombre de dégustations, date de la dernière, meilleure note). Le groupe du vin sélectionné s'ouvre automatiquement, sinon le plus récent.
+- Un clic sur la ligne replie ou déplie le groupe ; le bouton **« Tout replier / Tout déplier »** agit sur tous les vins.
+- Chaque fiche est compacte : date, note globale, notes Visuel / Nez / Bouche, pastilles de profil, commentaire et photo. Le détail (arômes, notes de dégustation, accord mets & vins) se déplie avec **« ▾ Plus de détails »**.
+- Le champ **« 🔍 Retrouver un vin »** filtre par nom de vin, millésime, arôme, commentaire ou accord, sans tenir compte des accents ni des majuscules.
+
+### 📷 Photo de la bouteille
+- **Avant l'enregistrement** : bouton « Ajouter une photo » dans la carte du vin (aperçu miniature, ✕ pour retirer) — la photo est jointe à la fiche au moment d'enregistrer.
+- **Sur une fiche existante** : « Changer la photo » ou « Retirer la photo » depuis l'historique. La vignette du groupe reprend la photo la plus récente du vin.
+- Un clic sur la photo l'ouvre en grand : fond assombri, fermeture par ✕, clic à côté ou touche Échap.
+- Les images sont redimensionnées dans le navigateur (1000 px maximum, JPEG) puis stockées comme fichiers dans le dossier `photos/`, à côté de `wine_manager_data.json` (rien n'est encodé dans le JSON). Supprimer une fiche ou retirer la photo efface le fichier.
+
+### 🎚️ Profil du vin : curseurs à branches
+- Nouvelle étape **« Profil du vin »** dans la fiche : un rail horizontal portant deux branches — **Onctuosité** (poignée dorée « O », sous le rail) et **Fraîcheur** (poignée turquoise « F », au-dessus) — chacune de 0 à 10.
+- Pour les vins **rouges**, une troisième branche **Tanins** (poignée bordeaux « T », rail « Tanins souples → Tanins présents ») s'ajoute ; elle est masquée pour les blancs, rosés et pétillants.
+- À la souris ou au doigt : glissez une poignée, ou touchez le rail pour que la poignée la plus proche suive le geste. Au clavier : flèches (pas de 0,5), Début / Fin (0 ou 10), Page haut / bas.
+- Les valeurs enregistrées (0 à 10) s'affichent en pastilles sur chaque fiche ; les tanins ne sont pas enregistrés pour les vins non rouges. La note globale reste calculée sur Visuel 20 % / Nez 35 % / Bouche 45 %.
+
+### 🔄 Compatibilité
+- Les anciennes fiches sans photo ni profil restent lisibles et s'affichent normalement (sans pastilles de profil) ; on peut leur ajouter une photo après coup.
+- Les nouveaux identifiants (vins, dégustations) tiennent dans la précision des nombres JavaScript, et les anciens identifiants restent reconnus.
+
+## Plan libre à deux vues & bouteilles par région
 
 ### 🗺️ Vue de dessus (aménager la cave)
 - La cave est une pièce carrée vue du plafond, entourée des **4 murs** : Mur du fond, Mur de droite, Mur de l'entrée, Mur de gauche.

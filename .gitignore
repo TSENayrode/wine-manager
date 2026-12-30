@@ -2,5 +2,6 @@
 *.exe
 *.zip
 wine_manager_data.json
+/photos/
 build.log
 .DS_Store

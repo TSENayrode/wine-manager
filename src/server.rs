@@ -1,5 +1,6 @@
 
 use crate::model::*;
+use std::fs;
 use std::io::Cursor;
 use std::net::TcpListener;
 use tiny_http::{Header, Method, Response, Server};
@@ -39,6 +40,9 @@ pub fn serve() {
             (Method::Post, "/api/wines/delta") => json_resp(api_delta(&body)),
             (Method::Post, "/api/tastings") => json_resp(api_add_tasting(&body)),
             (Method::Post, "/api/tastings/delete") => json_resp(api_delete_tasting(&body)),
+            (Method::Post, "/api/tastings/photo") => json_resp(api_save_tasting_photo(&body)),
+            (Method::Post, "/api/tastings/photo/delete") => json_resp(api_delete_tasting_photo(&body)),
+            (Method::Get, p) if p.starts_with("/photos/") => photo_resp(&p["/photos/".len()..]),
             (Method::Post, "/api/plan/update") => json_resp(api_update_plan(&body)),
             _ => Response::from_string("Not found").with_status_code(404),
         };
@@ -107,7 +111,7 @@ fn api_update_wine(body: &str) -> String {
     let v = parse_body(body);
     let id = v["id"].as_u64().unwrap_or(0);
     let mut d = load();
-    if let Some(w) = d.wines.iter_mut().find(|w| w.id == id) {
+    if let Some(w) = d.wines.iter_mut().find(|w| same_id(w.id, id)) {
         w.name = v["name"].as_str().unwrap_or(&w.name.clone()).to_string();
         w.producer = v["producer"].as_str().unwrap_or(&w.producer.clone()).to_string();
         w.vintage = v["vintage"].as_i64().unwrap_or(w.vintage as i64) as i32;
@@ -140,9 +144,12 @@ fn api_delta(body: &str) -> String {
     let id = v["id"].as_u64().unwrap_or(0);
     let delta = v["delta"].as_i64().unwrap_or(0) as i32;
     let mut d = load();
-    if let Some(w) = d.wines.iter_mut().find(|w| w.id == id) { w.quantity = (w.quantity + delta).max(0); }
+    if let Some(w) = d.wines.iter_mut().find(|w| same_id(w.id, id)) { w.quantity = (w.quantity + delta).max(0); }
     save(&d);
     ok("Stock mis à jour ✓")
+}
+fn branch_value(v: &serde_json::Value, key: &str) -> Option<f32> {
+    v[key].as_f64().filter(|x| x.is_finite()).map(|x| (x as f32).clamp(0.0, 10.0))
 }
 fn api_add_tasting(body: &str) -> String {
     let v = parse_body(body);
@@ -151,25 +158,94 @@ fn api_add_tasting(body: &str) -> String {
     let wine_name = v["wine_name"].as_str().unwrap_or("").to_string();
     let aromas_str = v["aromas"].as_str().unwrap_or("");
     let aromas: Vec<String> = aromas_str.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let id = next_id();
     let t = Tasting {
-        id: next_id(), wine_id, wine_name, date: today(),
+        id, wine_id, wine_name, date: today(),
         visual: v["visual"].as_f64().unwrap_or(7.0) as f32, visual_notes: v["visual_notes"].as_str().unwrap_or("").to_string(),
         nose: v["nose"].as_f64().unwrap_or(7.0) as f32, nose_notes: v["nose_notes"].as_str().unwrap_or("").to_string(),
         aromas,
         palate: v["palate"].as_f64().unwrap_or(7.0) as f32, palate_notes: v["palate_notes"].as_str().unwrap_or("").to_string(),
         comment: v["comment"].as_str().unwrap_or("").to_string(), pairing: v["pairing"].as_str().unwrap_or("").to_string(),
+        photo: String::new(),
+        onctuosite: branch_value(&v, "onctuosite"),
+        fraicheur: branch_value(&v, "fraicheur"),
+        tanins: branch_value(&v, "tanins"),
     };
     d.tastings.push(t);
     save(&d);
-    ok("Dégustation enregistrée ✓")
+    serde_json::json!({"ok": true, "message": "Dégustation enregistrée ✓", "id": id}).to_string()
 }
 fn api_delete_tasting(body: &str) -> String {
     let v = parse_body(body);
     let id = v["id"].as_u64().unwrap_or(0);
     let mut d = load();
+    for t in d.tastings.iter().filter(|t| same_id(t.id, id)) {
+        if !t.photo.is_empty() { let _ = fs::remove_file(photos_dir().join(&t.photo)); }
+    }
     d.tastings.retain(|t| t.id != id);
     save(&d);
     ok("Dégustation supprimée ✓")
+}
+
+// ---- Photos des fiches de dégustation (stockées dans photos/ à côté des données) ----
+fn api_save_tasting_photo(body: &str) -> String {
+    if body.len() > 9_000_000 { return err("Photo trop lourde (6 Mo max)."); }
+    let v = parse_body(body);
+    let tid = v["tasting_id"].as_u64().unwrap_or(0);
+    let data = v["data"].as_str().unwrap_or("");
+    let (ext, b64) = if let Some(r) = data.strip_prefix("data:image/jpeg;base64,") { ("jpg", r) }
+        else if let Some(r) = data.strip_prefix("data:image/png;base64,") { ("png", r) }
+        else if let Some(r) = data.strip_prefix("data:image/webp;base64,") { ("webp", r) }
+        else { return err("Format d'image non reconnu (JPEG, PNG ou WebP)."); };
+    let Some(bytes) = base64_decode(b64) else { return err("Image illisible."); };
+    if bytes.len() < 64 { return err("Image vide."); }
+    let mut d = load();
+    let Some(idx) = d.tastings.iter().position(|t| same_id(t.id, tid)) else { return err("Dégustation introuvable."); };
+    let dir = photos_dir();
+    if fs::create_dir_all(&dir).is_err() { return err("Impossible de créer le dossier des photos."); }
+    let fname = format!("tasting-{}-{}.{}", tid, next_id(), ext);
+    if fs::write(dir.join(&fname), &bytes).is_err() { return err("Impossible d'enregistrer la photo."); }
+    let old = std::mem::replace(&mut d.tastings[idx].photo, fname.clone());
+    save(&d);
+    if !old.is_empty() && old != fname { let _ = fs::remove_file(dir.join(&old)); }
+    serde_json::json!({"ok": true, "message": "Photo enregistrée ✓", "photo": fname}).to_string()
+}
+fn api_delete_tasting_photo(body: &str) -> String {
+    let v = parse_body(body);
+    let tid = v["tasting_id"].as_u64().unwrap_or(0);
+    let mut d = load();
+    let Some(idx) = d.tastings.iter().position(|t| same_id(t.id, tid)) else { return err("Dégustation introuvable."); };
+    let old = std::mem::take(&mut d.tastings[idx].photo);
+    save(&d);
+    if !old.is_empty() { let _ = fs::remove_file(photos_dir().join(&old)); }
+    ok("Photo retirée ✓")
+}
+fn photo_resp(name: &str) -> Response<Cursor<Vec<u8>>> {
+    let safe = !name.is_empty() && name.len() < 120 && !name.contains("..")
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
+    if safe {
+        if let Ok(bytes) = fs::read(photos_dir().join(name)) {
+            let ct = if name.ends_with(".png") { "image/png" } else if name.ends_with(".webp") { "image/webp" } else { "image/jpeg" };
+            return Response::from_data(bytes)
+                .with_header(header(ct))
+                .with_header(Header::from_bytes(&b"Cache-Control"[..], &b"no-cache"[..]).unwrap());
+        }
+    }
+    Response::from_string("Not found").with_status_code(404)
+}
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u8> {
+        match c { b'A'..=b'Z' => Some(c - b'A'), b'a'..=b'z' => Some(c - b'a' + 26), b'0'..=b'9' => Some(c - b'0' + 52), b'+' => Some(62), b'/' => Some(63), _ => None }
+    }
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut acc: u32 = 0; let mut bits = 0u32;
+    for &c in s.as_bytes() {
+        if c == b'=' || c == b'\n' || c == b'\r' || c == b' ' { continue; }
+        let v = val(c)? as u32;
+        acc = (acc << 6) | v; bits += 6;
+        if bits >= 8 { bits -= 8; out.push((acc >> bits) as u8); acc &= (1 << bits) - 1; }
+    }
+    Some(out)
 }
 fn api_update_plan(body: &str) -> String {
     let v = parse_body(body);
@@ -189,14 +265,14 @@ fn api_update_plan(body: &str) -> String {
                 let Some(wid) = wid_opt else { continue };
                 now_placed.push(*wid);
                 let loc = shelf_slot_location(&d.plan.plan, sh, i);
-                if let Some(w) = d.wines.iter_mut().find(|w| w.id == *wid) { w.location = loc; }
+                if let Some(w) = d.wines.iter_mut().find(|w| same_id(w.id, *wid)) { w.location = loc; }
             }
         }
         let cells = d.plan.plan.cells.clone();
         for cell in &cells {
             if let Some(wid) = cell.wine_id {
                 now_placed.push(wid);
-                if let Some(w) = d.wines.iter_mut().find(|w| w.id == wid) { w.location = cell.label.clone(); }
+                if let Some(w) = d.wines.iter_mut().find(|w| same_id(w.id, wid)) { w.location = cell.label.clone(); }
             }
         }
         for w in d.wines.iter_mut() {

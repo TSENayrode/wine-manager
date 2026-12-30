@@ -2,6 +2,15 @@
 let state = { wines: [], tastings: [], plan: null, year: 2026, today: "" };
 let currentTab = "home";
 let editingId = null;
+// Dégustation : profil (branches), photo en attente, historique groupé par vin
+const tastingProfile = { onctuosite: 5, fraicheur: 5, tanins: 5 };
+let pendingTastingPhoto = null;      // photo choisie avant l'enregistrement (data URL)
+let historyPhotoTargetId = null;     // fiche existante à laquelle rattacher la photo choisie dans l'historique
+const openTastingGroups = new Set();   // groupes de vins dépliés dans l'historique
+const openTastingDetails = new Set();  // fiches dont le bloc « Plus de détails » est ouvert
+let tastingSearchTerm = "";
+let tastingInitDone = false;
+let branchDrag = null;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 function wineStatus(w) {
@@ -192,7 +201,7 @@ function renderHome(){
   $("#statsGrid").innerHTML = stats.map(s=>'<div class="stat-card"><div class="ico">'+s[0]+'</div><div class="val" '+(s[3]?'style="color:'+s[3]+'"':"")+'>'+s[1]+'</div><div class="lbl">'+s[2]+'</div></div>').join("");
   renderPlanLegendHomeMini();
   const last = [...state.tastings].reverse().slice(0,4);
-  $("#homeTastings").innerHTML = last.length ? last.map(t=>'<div class="tasting-item"><div class="tasting-score">'+overall(t).toFixed(1)+'</div><div class="tasting-meta"><b>'+esc(t.wine_name)+'</b> — le '+esc(t.date)+'<br><span class="muted">👁️ Visuel '+t.visual+' • 👃 Nez '+t.nose+' • 👅 Bouche '+t.palate+'</span>'+(t.comment?'<br><i>'+esc(t.comment)+'</i>':"")+'</div></div>').join("") : '<p class="hint">Aucune dégustation pour le moment. Ouvrez une bouteille, puis notez visuel, nez et bouche dans l’onglet Déguster.</p>';
+  $("#homeTastings").innerHTML = last.length ? last.map(t=>'<div class="tasting-item"><div class="tasting-score">'+overall(t).toFixed(1)+'</div>'+(t.photo?'<img class="tasting-mini" src="'+photoUrl(t.photo)+'" alt="Photo de '+esc(t.wine_name)+'" loading="lazy">':"")+'<div class="tasting-meta"><b>'+esc(t.wine_name)+'</b> — le '+esc(t.date)+'<br><span class="muted">👁️ Visuel '+t.visual+' • 👃 Nez '+t.nose+' • 👅 Bouche '+t.palate+'</span>'+(t.comment?'<br><i>'+esc(t.comment)+'</i>':"")+'</div></div>').join("") : '<p class="hint">Aucune dégustation pour le moment. Ouvrez une bouteille, puis notez visuel, nez et bouche dans l’onglet Déguster.</p>';
 }
 function bottleHTML(w){ return bottleSVG(w, 110); }
 function renderStock(){
@@ -235,11 +244,153 @@ function syncTastingWineOptions(){
   const cur = sel.value;
   sel.innerHTML = state.wines.map(w=>'<option value="'+w.id+'">'+esc(w.name)+' '+w.vintage+' — '+esc(w.region)+'</option>').join("") || '<option value="">Aucun vin — ajoutez-en un d’abord</option>';
   if (state.wines.some(w=>String(w.id)===cur)) sel.value = cur;
+  syncProfileVisibility();
+}
+
+// ---- Profil du vin : curseurs à branches (Onctuosité ↔ Fraîcheur, + Tanins pour les rouges) ----
+function syncProfileVisibility(){
+  const sel = $("#tastingWine");
+  const w = state.wines.find(x => String(x.id) === String(sel ? sel.value : ""));
+  const red = !!(w && w.color === "Rouge");
+  const row = $("#tanninsRow"); if (row) row.classList.toggle("hidden", !red);
+  const kind = $("#profileKind"); if (kind) kind.textContent = red ? "Rouge · 3 branches" : "Blanc, rosé, pétillant · 2 branches";
+  const hint = $("#profileHint");
+  if (hint) hint.textContent = red
+    ? "Glissez les poignées : le curseur du haut oppose Onctuosité (à gauche) et Fraîcheur (à droite) ; celui du bas dose les Tanins, des plus souples (à gauche) aux plus présents (à droite)."
+    : "Glissez les poignées : à gauche « Onctuosité », à droite « Fraîcheur ». Plus la poignée est à droite, plus le critère est marqué.";
+}
+function renderProfile(){
+  $$("#branchWidget .branch-handle").forEach(h=>{
+    const b = h.dataset.branch; if (!(b in tastingProfile)) return;
+    const v = tastingProfile[b];
+    h.style.left = (v * 10) + "%";
+    h.setAttribute("aria-valuenow", v.toFixed(1));
+    h.setAttribute("aria-valuetext", v.toFixed(1) + " sur 10");
+  });
+  const ro = $("#readOnctuosite"), rf = $("#readFraicheur"), rt = $("#readTanins");
+  if (ro) ro.textContent = tastingProfile.onctuosite.toFixed(1);
+  if (rf) rf.textContent = tastingProfile.fraicheur.toFixed(1);
+  if (rt) rt.textContent = tastingProfile.tanins.toFixed(1);
+}
+function profileBranchesForRail(rail){ return rail.dataset.rail === "tanins" ? ["tanins"] : ["onctuosite", "fraicheur"]; }
+function setBranchValue(branch, value){
+  if (!(branch in tastingProfile)) return;
+  const v = Math.round(Math.min(10, Math.max(0, value)) * 2) / 2;
+  if (tastingProfile[branch] === v) return;
+  tastingProfile[branch] = v;
+  renderProfile();
+}
+function valueFromPointer(rail, clientX){
+  const track = rail.querySelector(".branch-track") || rail;
+  const r = track.getBoundingClientRect();
+  if (r.width <= 0) return 5;
+  return Math.min(10, Math.max(0, ((clientX - r.left) / r.width) * 10));
+}
+function bindBranchWidget(){
+  const widget = $("#branchWidget"); if (!widget) return;
+  widget.addEventListener("pointerdown", (e)=>{
+    if (e.button !== undefined && e.button !== 0) return;
+    const rail = e.target.closest ? e.target.closest(".branch-rail") : null; if (!rail) return;
+    const branches = profileBranchesForRail(rail);
+    const value = valueFromPointer(rail, e.clientX);
+    const handle = e.target.closest(".branch-handle");
+    let branch;
+    if (handle && branches.includes(handle.dataset.branch)) branch = handle.dataset.branch;
+    else {
+      // clic sur le rail : c'est la poignée la plus proche de l'endroit cliqué qui suit le doigt
+      branch = branches[0]; let best = Infinity;
+      branches.forEach(b=>{ const d = Math.abs(tastingProfile[b] - value); if (d < best){ best = d; branch = b; } });
+    }
+    branchDrag = { rail, branch, pointerId: e.pointerId };
+    try { rail.setPointerCapture(e.pointerId); } catch(err){}
+    setBranchValue(branch, value);
+    e.preventDefault();
+  });
+  widget.addEventListener("pointermove", (e)=>{
+    if (!branchDrag || e.pointerId !== branchDrag.pointerId) return;
+    setBranchValue(branchDrag.branch, valueFromPointer(branchDrag.rail, e.clientX));
+  });
+  const endDrag = (e)=>{
+    if (branchDrag && e.pointerId === branchDrag.pointerId){
+      try { branchDrag.rail.releasePointerCapture(e.pointerId); } catch(err){}
+      branchDrag = null;
+    }
+  };
+  widget.addEventListener("pointerup", endDrag);
+  widget.addEventListener("pointercancel", endDrag);
+  // Clavier : flèches (pas de 0,5), Page haut/bas (1), Début/Fin (0 / 10)
+  $$("#branchWidget .branch-handle").forEach(h=>{
+    h.addEventListener("keydown", (e)=>{
+      const b = h.dataset.branch; if (!(b in tastingProfile)) return;
+      const cur = tastingProfile[b]; let v = null;
+      if (e.key === "ArrowLeft" || e.key === "ArrowDown") v = cur - 0.5;
+      else if (e.key === "ArrowRight" || e.key === "ArrowUp") v = cur + 0.5;
+      else if (e.key === "PageDown") v = cur - 1;
+      else if (e.key === "PageUp") v = cur + 1;
+      else if (e.key === "Home") v = 0;
+      else if (e.key === "End") v = 10;
+      if (v === null) return;
+      e.preventDefault();
+      setBranchValue(b, v);
+    });
+  });
 }
 function resetTasting(){
   ["tVisual","tNose","tPalate"].forEach(id=> $("#"+id).value = 7);
   ["tVisualNotes","tNoseNotes","tPalateNotes","tAromas","tComment","tPairing"].forEach(id=> $("#"+id).value = "");
+  tastingProfile.onctuosite = 5; tastingProfile.fraicheur = 5; tastingProfile.tanins = 5;
+  renderProfile();
+  setPendingTastingPhoto(null);
   updateOverall();
+}
+
+// ---- Photos des dégustations ----
+function photoUrl(name){ return name ? "/photos/" + encodeURIComponent(name) : ""; }
+// Redimensionne la photo (1000 px max) et la convertit en JPEG pour un stockage léger.
+function loadImageFile(file){
+  return new Promise((resolve, reject)=>{
+    if (!file){ reject(new Error("Aucun fichier")); return; }
+    if (!/^image\//.test(file.type || "")){ reject(new Error("Choisissez une image (JPEG, PNG…)")); return; }
+    const fr = new FileReader();
+    fr.onerror = ()=> reject(new Error("Lecture du fichier impossible"));
+    fr.onload = ()=>{
+      const img = new Image();
+      img.onerror = ()=> reject(new Error("Image illisible"));
+      img.onload = ()=>{
+        try{
+          const max = 1000;
+          const sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+          const scale = Math.min(1, max / Math.max(sw, sh));
+          const w = Math.max(1, Math.round(sw * scale)), h = Math.max(1, Math.round(sh * scale));
+          const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+          const ctx = cv.getContext("2d");
+          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(cv.toDataURL("image/jpeg", 0.78));
+        }catch(err){ reject(new Error("Impossible de préparer la photo")); }
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+function setPendingTastingPhoto(dataUrl){
+  pendingTastingPhoto = dataUrl || null;
+  const prev = $("#tPhotoPrev"), img = $("#tPhotoImg"), label = $("#tPhotoBtnLabel");
+  if (prev) prev.hidden = !pendingTastingPhoto;
+  if (img){ if (pendingTastingPhoto) img.src = pendingTastingPhoto; else img.removeAttribute("src"); }
+  if (label) label.textContent = pendingTastingPhoto ? "Changer la photo" : "Ajouter une photo";
+}
+function openLightbox(url, caption){
+  const lb = $("#photoLightbox"), img = $("#photoLightboxImg"), cap = $("#photoLightboxCap");
+  if (!lb || !img || !url) return;
+  img.src = url; if (cap) cap.textContent = caption || "";
+  lb.hidden = false; document.body.classList.add("no-scroll");
+}
+function closeLightbox(){
+  const lb = $("#photoLightbox"), img = $("#photoLightboxImg");
+  if (!lb) return;
+  lb.hidden = true; if (img) img.removeAttribute("src"); document.body.classList.remove("no-scroll");
 }
 function updateOverall(){
   const v = Number(($("#tVisual")||{}).value ?? 7), n = Number(($("#tNose")||{}).value ?? 7), p = Number(($("#tPalate")||{}).value ?? 7);
@@ -252,19 +403,141 @@ function updateOverall(){
   if (os) os.textContent = o.toFixed(1);
   if (ost) ost.textContent = stars(o);
 }
+function tastingGroupKeyOf(t){ return t.wine_id ? "w:" + t.wine_id : "n:" + (t.wine_name || "Vin inconnu"); }
+function tastingProfileChip(label, val, cls){
+  if (val === null || val === undefined || isNaN(Number(val))) return "";
+  return '<span class="profile-chip '+cls+'"><i class="dot"></i>'+label+' <b>'+Number(val).toFixed(1)+'</b></span>';
+}
+function renderTastingCard(t){
+  const hasProfile = [t.onctuosite, t.fraicheur, t.tanins].some(v=> v !== null && v !== undefined);
+  const chips = hasProfile
+    ? '<div class="profile-chips">'+tastingProfileChip("Onctuosité", t.onctuosite, "o")+tastingProfileChip("Fraîcheur", t.fraicheur, "f")+tastingProfileChip("Tanins", t.tanins, "t")+'</div>'
+    : "";
+  const photo = t.photo
+    ? '<button type="button" class="tasting-photo" data-lightbox="'+esc(photoUrl(t.photo))+'" data-caption="'+esc((t.wine_name||"")+" — "+(t.date||""))+'" title="Agrandir la photo" aria-label="Agrandir la photo"><img src="'+photoUrl(t.photo)+'" alt="Photo de '+esc(t.wine_name)+'" loading="lazy"></button>'
+    : "";
+  const detailsOpen = openTastingDetails.has(Number(t.id));
+  const bits = [];
+  if (t.aromas && t.aromas.length) bits.push('<div class="td-row"><b>🌸 Arômes :</b> '+t.aromas.map(esc).join(", ")+'</div>');
+  if (t.visual_notes) bits.push('<div class="td-row"><b>👁️ Visuel :</b> '+esc(t.visual_notes)+'</div>');
+  if (t.nose_notes) bits.push('<div class="td-row"><b>👃 Nez :</b> '+esc(t.nose_notes)+'</div>');
+  if (t.palate_notes) bits.push('<div class="td-row"><b>👅 Bouche :</b> '+esc(t.palate_notes)+'</div>');
+  if (t.pairing) bits.push('<div class="td-row"><b>🍽️ Accord mets & vins :</b> '+esc(t.pairing)+'</div>');
+  const details = bits.length
+    ? '<button type="button" class="btn btn-ghost btn-sm td-toggle" data-toggle-details="'+t.id+'" aria-expanded="'+detailsOpen+'">'+(detailsOpen ? "▴ Masquer les détails" : "▾ Plus de détails")+'</button><div class="tasting-details"'+(detailsOpen ? "" : " hidden")+'>'+bits.join("")+'</div>'
+    : "";
+  return '<article class="tasting-card">'
+    + '<div class="tc-top"><span class="tc-date">📅 '+esc(t.date || "Date inconnue")+'</span><span class="tc-score" title="Note globale">'+overall(t).toFixed(1)+'<small>/10</small></span></div>'
+    + '<div class="tc-subs"><span>👁️ Visuel <b>'+Number(t.visual).toFixed(1)+'</b></span><span>👃 Nez <b>'+Number(t.nose).toFixed(1)+'</b></span><span>👅 Bouche <b>'+Number(t.palate).toFixed(1)+'</b></span></div>'
+    + chips
+    + (t.comment ? '<p class="tc-comment">« '+esc(t.comment)+' »</p>' : "")
+    + (photo ? '<div class="tc-photo-row">'+photo+'</div>' : "")
+    + details
+    + '<div class="tc-actions">'
+    +   '<button type="button" class="btn btn-ghost btn-sm" data-photo-tasting="'+t.id+'">'+(t.photo ? "📷 Changer la photo" : "📷 Ajouter une photo")+'</button>'
+    +   (t.photo ? '<button type="button" class="btn btn-ghost btn-sm" data-photo-remove="'+t.id+'">🚫 Retirer la photo</button>' : "")
+    +   '<button type="button" class="btn btn-danger btn-sm" data-del-tasting="'+t.id+'">🗑️ Supprimer</button>'
+    + '</div>'
+    + '</article>';
+}
 function renderTastingHistory(){
   const el = $("#tastingHistory"); if (!el) return;
-  if (!state.tastings.length){ el.innerHTML = '<p class="hint">Aucune dégustation enregistrée pour le moment.</p>'; return; }
-  const list = [...state.tastings].reverse();
-  el.innerHTML = list.map(t=>'<div class="tasting-item"><div class="tasting-score">'+overall(t).toFixed(1)+'</div><div class="tasting-meta"><b>'+esc(t.wine_name)+'</b> — '+esc(t.date)+'<br><span class="muted">👁️ '+t.visual+' • 👃 '+t.nose+' • 👅 '+t.palate+'</span>'
-    +(t.aromas && t.aromas.length?'<br>Arômes : '+t.aromas.map(esc).join(", "):"")
-    +(t.visual_notes?'<br><span class="muted">Visuel : '+esc(t.visual_notes)+'</span>':"")
-    +(t.nose_notes?'<br><span class="muted">Nez : '+esc(t.nose_notes)+'</span>':"")
-    +(t.palate_notes?'<br><span class="muted">Bouche : '+esc(t.palate_notes)+'</span>':"")
-    +(t.comment?'<br><i>'+esc(t.comment)+'</i>':"")
-    +(t.pairing?'<br>🍽️ '+esc(t.pairing):"")
-    +'</div><button class="btn btn-danger btn-sm" data-del-tasting="'+t.id+'">🗑️</button></div>').join("");
-  $$("[data-del-tasting]").forEach(b=> b.onclick = async ()=>{ if (!confirm("Supprimer cette dégustation ?")) return; try{ await post("/api/tastings/delete", {id: Number(b.dataset.delTasting)}); await loadState(); toast("Dégustation supprimée"); }catch(e){ toast(e.message, true); } });
+  const count = $("#tastingCount"), allBtn = $("#tastingToggleAll");
+  if (!state.tastings.length){
+    if (count) count.textContent = "";
+    if (allBtn) allBtn.hidden = true;
+    openTastingGroups.clear();
+    tastingInitDone = true;
+    el.innerHTML = '<div class="tasting-empty"><div class="tasting-empty-ico">📖</div><p><b>Aucune dégustation enregistrée pour le moment.</b></p><p class="hint">Choisissez un vin ci-dessus, notez visuel, nez et bouche, puis enregistrez : sa fiche apparaîtra ici, rangée par vin.</p></div>';
+    return;
+  }
+  if (allBtn) allBtn.hidden = false;
+  // Regroupement par vin
+  const map = new Map();
+  for (const t of state.tastings){
+    const k = tastingGroupKeyOf(t);
+    if (!map.has(k)) map.set(k, { key: k, wine_id: Number(t.wine_id) || 0, name: t.wine_name || "Vin inconnu", items: [] });
+    map.get(k).items.push(t);
+  }
+  const groups = [...map.values()];
+  groups.forEach(g=>{
+    g.items.sort((a,b)=> String(b.date || "").localeCompare(String(a.date || "")) || (Number(b.id) - Number(a.id)));
+    g.last = g.items[0];
+    g.best = Math.max.apply(null, g.items.map(t=> overall(t)));
+    g.lastDate = g.items.reduce((m,t)=> String(t.date || "") > m ? String(t.date || "") : m, "");
+    g.photo = (g.items.find(t=> t.photo) || {}).photo || "";
+    const w = state.wines.find(x=> x.id === g.wine_id);
+    g.color = w ? w.color : "";
+  });
+  groups.sort((a,b)=> String(b.lastDate).localeCompare(String(a.lastDate)) || (Number(b.last.id) - Number(a.last.id)));
+  // À la première ouverture : déplier le groupe du vin sélectionné, sinon le plus récent
+  if (!tastingInitDone){
+    tastingInitDone = true;
+    const sel = $("#tastingWine");
+    const selWine = state.wines.find(w=> String(w.id) === String(sel ? sel.value : ""));
+    const target = selWine ? groups.find(g=> g.wine_id === Number(selWine.id)) : null;
+    openTastingGroups.add((target || groups[0]).key);
+  }
+  // Recherche insensible aux accents : nom du vin, date, arômes, commentaire, accord…
+  const norm = (s)=> String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const nq = norm(tastingSearchTerm.trim());
+  const visible = groups.map(g=>{
+    if (!nq) return g;
+    const gMatch = norm(g.name).includes(nq);
+    const items = gMatch ? g.items : g.items.filter(t=> norm([t.date, t.comment, t.pairing, (t.aromas || []).join(" "), t.visual_notes, t.nose_notes, t.palate_notes].join(" ")).includes(nq));
+    return items.length ? Object.assign({}, g, { items, filtered: !gMatch }) : null;
+  }).filter(Boolean);
+  const total = visible.reduce((a,g)=> a + g.items.length, 0);
+  if (count) count.textContent = total + " fiche" + (total > 1 ? "s" : "") + " · " + visible.length + " vin" + (visible.length > 1 ? "s" : "");
+  if (allBtn) allBtn.textContent = openTastingGroups.size ? "Tout replier" : "Tout déplier";
+  if (!visible.length){
+    el.innerHTML = '<div class="tasting-empty"><div class="tasting-empty-ico">🔍</div><p><b>Aucune fiche ne correspond à « '+esc(tastingSearchTerm)+' ».</b></p><p class="hint">Essayez le nom du vin, un millésime, un arôme ou un mot du commentaire.</p></div>';
+    return;
+  }
+  el.innerHTML = visible.map(g=>{
+    const open = openTastingGroups.has(g.key);
+    const col = colorClass(g.color || "Rouge");
+    const thumb = g.photo
+      ? '<img class="tg-thumb" src="'+photoUrl(g.photo)+'" alt="Photo de '+esc(g.name)+'" loading="lazy">'
+      : '<span class="tg-thumb tg-initial '+col+'">'+esc((g.name || "?").trim().charAt(0).toUpperCase())+'</span>';
+    const n = g.items.length;
+    return '<section class="tasting-group'+(open ? " open" : "")+'">'
+      + '<button type="button" class="tg-head" data-toggle-group="'+esc(g.key)+'" aria-expanded="'+open+'">'
+      + thumb
+      + '<span class="tg-main"><span class="tg-name">'+esc(g.name)+(g.filtered ? ' <small class="tg-filter">· '+n+' fiche'+(n>1?"s":"")+' trouvée'+(n>1?"s":"")+'</small>' : "")+'</span>'
+      + '<span class="tg-sub">'+n+' dégustation'+(n>1?"s":"")+' · dernière le '+esc(g.lastDate)+' · meilleure note <b>'+g.best.toFixed(1)+'</b></span></span>'
+      + '<span class="tg-score" title="Meilleure note">'+g.best.toFixed(1)+'</span>'
+      + '<span class="tg-chev" aria-hidden="true">▾</span>'
+      + '</button>'
+      + '<div class="tg-body"'+(open ? "" : " hidden")+'>'+g.items.map(renderTastingCard).join("")+'</div>'
+      + '</section>';
+  }).join("");
+  bindTastingHistory();
+}
+function bindTastingHistory(){
+  $$("#tastingHistory [data-toggle-group]").forEach(b=> b.onclick = ()=>{
+    const k = b.dataset.toggleGroup;
+    if (openTastingGroups.has(k)) openTastingGroups.delete(k); else openTastingGroups.add(k);
+    renderTastingHistory();
+  });
+  $$("#tastingHistory [data-toggle-details]").forEach(b=> b.onclick = ()=>{
+    const id = Number(b.dataset.toggleDetails);
+    if (openTastingDetails.has(id)) openTastingDetails.delete(id); else openTastingDetails.add(id);
+    renderTastingHistory();
+  });
+  $$("#tastingHistory [data-lightbox]").forEach(b=> b.onclick = ()=> openLightbox(b.dataset.lightbox, b.dataset.caption));
+  $$("#tastingHistory [data-photo-tasting]").forEach(b=> b.onclick = ()=>{
+    historyPhotoTargetId = Number(b.dataset.photoTasting);
+    const inp = $("#historyPhotoInput"); if (inp){ inp.value = ""; inp.click(); }
+  });
+  $$("#tastingHistory [data-photo-remove]").forEach(b=> b.onclick = async ()=>{
+    if (!confirm("Retirer la photo de cette dégustation ?")) return;
+    try{ await post("/api/tastings/photo/delete", { tasting_id: Number(b.dataset.photoRemove) }); await loadState(); toast("Photo retirée"); }catch(e){ toast(e.message, true); }
+  });
+  $$("#tastingHistory [data-del-tasting]").forEach(b=> b.onclick = async ()=>{
+    if (!confirm("Supprimer cette dégustation ?")) return;
+    try{ await post("/api/tastings/delete", { id: Number(b.dataset.delTasting) }); openTastingDetails.delete(Number(b.dataset.delTasting)); await loadState(); toast("Dégustation supprimée"); }catch(e){ toast(e.message, true); }
+  });
 }
 function syncPlanWineOptions(){
   const sel = $("#planWine"); if (!sel) return;
@@ -939,21 +1212,85 @@ document.addEventListener("DOMContentLoaded", ()=>{
     });
   });
   const rtb = $("#resetTastingBtn"); if (rtb) rtb.onclick = ()=>{ resetTasting(); toast("Nouvelle fiche de dégustation"); };
+  // --- Dégustation : profil (branches), photo, historique groupé ---
+  bindBranchWidget(); renderProfile();
+  const tsel = $("#tastingWine");
+  if (tsel) tsel.addEventListener("change", ()=>{
+    syncProfileVisibility();
+    const k = "w:" + tsel.value;
+    if (state.tastings.some(t=> String(t.wine_id) === String(tsel.value)) && !openTastingGroups.has(k)){
+      openTastingGroups.add(k);
+      if (currentTab === "tasting") renderTastingHistory();
+    }
+  });
+  const tpBtn = $("#tPhotoBtn"), tpInp = $("#tastingPhotoInput");
+  if (tpBtn && tpInp){
+    tpBtn.onclick = ()=>{ tpInp.value = ""; tpInp.click(); };
+    tpInp.addEventListener("change", async ()=>{
+      const f = tpInp.files && tpInp.files[0]; if (!f) return;
+      try{ const dataUrl = await loadImageFile(f); setPendingTastingPhoto(dataUrl); toast("Photo prête : elle sera jointe à la fiche enregistrée"); }
+      catch(err){ toast(err.message, true); }
+    });
+  }
+  const tpr = $("#tPhotoRemove"); if (tpr) tpr.onclick = ()=>{ setPendingTastingPhoto(null); };
+  const hpInp = $("#historyPhotoInput");
+  if (hpInp) hpInp.addEventListener("change", async ()=>{
+    const f = hpInp.files && hpInp.files[0]; const tid = historyPhotoTargetId; if (!f || !tid) return;
+    try{
+      toast("Envoi de la photo…");
+      const dataUrl = await loadImageFile(f);
+      await post("/api/tastings/photo", { tasting_id: tid, data: dataUrl });
+      historyPhotoTargetId = null;
+      await loadState();
+      toast("Photo enregistrée 📷");
+    }catch(err){ toast(err.message, true); }
+    finally{ hpInp.value = ""; }
+  });
+  const tsi = $("#tastingSearch");
+  if (tsi) tsi.addEventListener("input", ()=>{ tastingSearchTerm = tsi.value; renderTastingHistory(); });
+  const tta = $("#tastingToggleAll");
+  if (tta) tta.onclick = ()=>{
+    if (openTastingGroups.size) openTastingGroups.clear();
+    else state.tastings.forEach(t=> openTastingGroups.add(tastingGroupKeyOf(t)));
+    renderTastingHistory();
+  };
+  const lb = $("#photoLightbox");
+  if (lb){
+    lb.addEventListener("click", (e)=>{ if (e.target === lb || (e.target && e.target.id === "photoLightboxClose")) closeLightbox(); });
+    document.addEventListener("keydown", (e)=>{ if (e.key === "Escape" && !lb.hidden) closeLightbox(); });
+  }
   const stb = $("#saveTastingBtn"); if (stb) stb.onclick = async ()=>{
     const wineId = Number(($("#tastingWine")||{}).value || 0);
     if (!wineId){ toast("Choisissez d’abord un vin à déguster", true); return; }
     const w = state.wines.find(x=>x.id===wineId);
+    if (!w){ toast("Vin introuvable — rechargez la page", true); return; }
+    const isRed = w.color === "Rouge";
+    const photoToSend = pendingTastingPhoto;
+    stb.disabled = true;
     try{
-      await post("/api/tastings", {
+      const res = await post("/api/tastings", {
         wine_id: wineId, wine_name: w.name + " " + w.vintage,
         visual: Number($("#tVisual").value), visual_notes: $("#tVisualNotes").value,
         nose: Number($("#tNose").value), nose_notes: $("#tNoseNotes").value, aromas: $("#tAromas").value,
         palate: Number($("#tPalate").value), palate_notes: $("#tPalateNotes").value,
         comment: $("#tComment").value, pairing: $("#tPairing").value,
+        onctuosite: tastingProfile.onctuosite, fraicheur: tastingProfile.fraicheur,
+        tanins: isRed ? tastingProfile.tanins : null,
       });
-      await loadState(); resetTasting();
-      toast("Dégustation enregistrée 👃");
+      let photoNote = "";
+      if (photoToSend && res && res.id){
+        try{ await post("/api/tastings/photo", { tasting_id: res.id, data: photoToSend }); photoNote = " avec photo"; }
+        catch(pe){ photoNote = " (photo non enregistrée : " + pe.message + ")"; }
+      }
+      // La nouvelle fiche s'affiche dépliée dans l'historique, sans filtre de recherche
+      if (tastingSearchTerm){ tastingSearchTerm = ""; if (tsi) tsi.value = ""; }
+      openTastingGroups.add("w:" + wineId);
+      openTastingDetails.delete(Number(res && res.id));
+      await loadState();
+      resetTasting();
+      toast("Dégustation enregistrée" + photoNote + " 👃");
     }catch(e){ toast(e.message, true); }
+    finally{ stb.disabled = false; }
   };
   const fp = $("#fPreset"); if (fp) fp.addEventListener("change", applyPreset);
   ["fVintage","fApogee","fUntil","fRegion"].forEach(id=> { const el = $("#"+id); if (el) el.addEventListener("input", updateStatusPreview); });

@@ -47,6 +47,11 @@
       <button class="btn btn-gold" data-goto="add">＋ Ajouter un vin</button>
     </header>
 
+    <div id="photoLightbox" class="photo-lightbox" hidden role="dialog" aria-modal="true" aria-label="Photo de la dégustation">
+      <button type="button" class="photo-lightbox-x" id="photoLightboxClose" aria-label="Fermer la photo">✕</button>
+      <img id="photoLightboxImg" alt="Photo de la bouteille dégustée">
+      <div class="photo-lightbox-cap" id="photoLightboxCap"></div>
+    </div>
     <div id="toast" class="toast" hidden></div>
 
     <!-- HOME -->
@@ -103,10 +108,21 @@
     <!-- TASTING -->
     <section id="tab-tasting" class="tab">
       <div class="card">
-        <label class="field"><span>Vin dégusté</span><select id="tastingWine"></select></label>
+        <div class="tasting-top">
+          <label class="field tasting-wine-field"><span>Vin dégusté</span><select id="tastingWine"></select></label>
+          <div class="photo-pick">
+            <div class="photo-prev" id="tPhotoPrev" hidden>
+              <img id="tPhotoImg" alt="Photo de la bouteille dégustée">
+              <button type="button" class="photo-x" id="tPhotoRemove" aria-label="Retirer la photo" title="Retirer la photo">✕</button>
+            </div>
+            <button type="button" class="btn btn-ghost photo-btn" id="tPhotoBtn"><span class="photo-btn-ico">📷</span><span id="tPhotoBtnLabel">Ajouter une photo</span></button>
+            <span class="hint">Photo de la bouteille (facultatif)</span>
+          </div>
+        </div>
         <div class="actions-row">
           <button class="btn btn-ghost" id="resetTastingBtn" type="button">↺ Nouvelle fiche</button>
         </div>
+        <input type="file" id="tastingPhotoInput" accept="image/*" hidden>
       </div>
 
       <div class="card step-card">
@@ -132,6 +148,33 @@
         <textarea id="tPalateNotes" rows="2" placeholder="Ex. attaque soyeuse, finale longue sur les épices douces…"></textarea>
       </div>
 
+      <div class="card step-card profile-card">
+        <div class="step-head"><span class="step-ico">🎚️</span><h3>Profil du vin</h3><span class="profile-kind" id="profileKind">2 branches</span></div>
+        <p class="hint" id="profileHint">Glissez les poignées : à gauche « Onctuosité », à droite « Fraîcheur ». Plus la poignée est à droite, plus le critère est marqué.</p>
+        <div id="branchWidget" class="branch-widget">
+          <div class="branch-rail" data-rail="profil">
+            <div class="branch-track"></div>
+            <button type="button" class="branch-handle o" data-branch="onctuosite" role="slider" aria-label="Onctuosité" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5" style="left:50%"><span class="branch-stem"></span><span class="branch-knob">O</span></button>
+            <button type="button" class="branch-handle f" data-branch="fraicheur" role="slider" aria-label="Fraîcheur" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5" style="left:50%"><span class="branch-stem"></span><span class="branch-knob">F</span></button>
+          </div>
+          <div class="branch-ends"><span class="end o">Onctuosité</span><span class="end f">Fraîcheur</span></div>
+          <div class="branch-reads">
+            <span class="read o"><i class="dot"></i>Onctuosité <b id="readOnctuosite">5.0</b>/10</span>
+            <span class="read f"><i class="dot"></i>Fraîcheur <b id="readFraicheur">5.0</b>/10</span>
+          </div>
+          <div class="tannins-row hidden" id="tanninsRow">
+            <div class="branch-rail tanins" data-rail="tanins">
+              <div class="branch-track"></div>
+              <button type="button" class="branch-handle t" data-branch="tanins" role="slider" aria-label="Tanins" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5" style="left:50%"><span class="branch-stem"></span><span class="branch-knob">T</span></button>
+            </div>
+            <div class="branch-ends"><span class="end t">Tanins souples</span><span class="end t">Tanins présents</span></div>
+            <div class="branch-reads">
+              <span class="read t"><i class="dot"></i>Tanins <b id="readTanins">5.0</b>/10</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <label class="field"><span>Commentaire</span><textarea id="tComment" rows="3" placeholder="Votre impression générale…"></textarea></label>
         <label class="field"><span>🍽️ Accord mets & vins</span><input id="tPairing" type="text" placeholder="Ex. agneau rôti, fromages affinés…"></label>
@@ -148,8 +191,18 @@
       </div>
 
       <div class="card">
-        <h3>Historique</h3>
-        <div id="tastingHistory"></div>
+        <div class="card-head tasting-head">
+          <h3>📖 Fiches de dégustation</h3>
+          <span class="muted" id="tastingCount"></span>
+        </div>
+        <div class="tasting-tools">
+          <label class="field tasting-search"><span>🔍 Retrouver un vin</span><input id="tastingSearch" type="search" placeholder="Nom du vin, millésime, arôme…" autocomplete="off"></label>
+          <div class="tasting-tool-actions">
+            <button class="btn btn-ghost btn-sm" id="tastingToggleAll" type="button">Tout replier</button>
+          </div>
+        </div>
+        <div id="tastingHistory" class="tasting-history"></div>
+        <input type="file" id="historyPhotoInput" accept="image/*" hidden>
       </div>
     </section>
 
