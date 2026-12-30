@@ -872,7 +872,7 @@ function closeWishModal(){
 }
 // Bloque le défilement de la page tant qu'une fenêtre (modale) est ouverte
 function syncBodyScroll(){
-  const open = ["#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#photoLightbox"].some(sel => { const el = $(sel); return el && !el.hidden; });
+  const open = ["#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#photoLightbox", "#tour"].some(sel => { const el = $(sel); return el && !el.hidden; });
   document.body.classList.toggle("no-scroll", open);
 }
 // ================= Fenêtre « Notes de dégustation » (accès depuis le Stock) =================
@@ -2552,4 +2552,189 @@ document.addEventListener("DOMContentLoaded", ()=>{
   const initialTab = (location.hash || "").replace("#", "");
   if (["home","stock","tasting","plan","add","settings"].includes(initialTab)) setTab(initialTab);
   loadState();
+  // Visite guidée : liée au menu et aux Paramètres, proposée une seule fois au premier lancement
+  initTour();
+  maybeAutoStartTour();
 });
+// ================= Visite guidée (tutoriel pour les nouveaux) =================
+const TOUR_KEY = "wm-tour-done";
+const TOUR_STEPS = [
+  { ico: "👋", kicker: "Bienvenue", title: "Bienvenue dans Wine Manager", tab: "home", target: null,
+    html: '<p>Wine Manager vous aide à <b>garder votre cave</b> : ce que vous possédez, où chaque bouteille est rangée, ce qu’il faut ouvrir en priorité… et ce que vous en avez pensé.</p>'
+      + '<p>Vos données restent sur cet ordinateur. En quelques étapes, voici comment profiter de chaque fonctionnalité.</p>',
+    tip: "Vous pourrez revoir ce guide à tout moment avec le bouton « 🎓 Guide de démarrage » du menu." },
+  { ico: "🏠", kicker: "Étape 1 · Accueil", title: "Ma cave en un coup d’œil", tab: "home", target: ".hero",
+    html: '<ul><li><span class="ti">👋</span><span>Le bandeau vous salue et <b>résume votre cave</b> : bouteilles, valeur, vins à ouvrir en priorité, vins à noter.</span></li>'
+      + '<li><span class="ti">🔗</span><span>Les <b>pastilles</b> du bandeau sont cliquables : elles ouvrent le Stock avec le bon filtre.</span></li>'
+      + '<li><span class="ti">🧭</span><span>Les boutons à droite lancent <b>« Selon mes envies »</b>, l’ajout d’un vin ou le plan de cave.</span></li></ul>' },
+  { ico: "🧺", kicker: "Étape 2 · Accueil", title: "Tuiles, garde et mini-plan", tab: "home", target: "#quickTiles",
+    html: '<ul><li><span class="ti">🔢</span><span>Les <b>quatre tuiles</b> (à boire vite, prêts à boire, à noter, hors stock) filtrent le Stock d’un simple clic.</span></li>'
+      + '<li><span class="ti">🎨</span><span>« Votre cave en un coup d’œil » montre la <b>répartition par couleur</b> et la <b>fenêtre de garde</b>.</span></li>'
+      + '<li><span class="ti">🗺️</span><span>Le <b>mini-plan</b> situe vos bouteilles dans la cave.</span></li></ul>' },
+  { ico: "🍾", kicker: "Étape 3 · Stock", title: "En stock ou hors stock", tab: "stock", target: "#stockTabs",
+    html: '<ul><li><span class="ti">🗂️</span><span>Deux onglets : <b>En stock</b> (bouteilles restantes) et <b>Hors stock</b> (vins épuisés, déjà goûtés).</span></li>'
+      + '<li><span class="ti">🔎</span><span>Recherchez par nom, région ou cépage, filtrez par couleur, triez par urgence ou affichez seulement les vins <b>« Reste à noter »</b>.</span></li>'
+      + '<li><span class="ti">🔴</span><span>Le compteur rouge du menu rappelle les vins à ouvrir en priorité.</span></li></ul>' },
+  { ico: "🍷", kicker: "Étape 4 · Stock", title: "La carte d’un vin", tab: "stock", target: "#stockList .wine-card",
+    html: '<ul><li><span class="ti">➕</span><span><b>Stock</b> : retirez ou ajoutez une bouteille, ou cliquez « 🍷 J’ai bu une bouteille ».</span></li>'
+      + '<li><span class="ti">👃</span><span><b>Déguster / noter</b> ouvre sa fiche de dégustation ; <b>📖 Notes</b> montre le résumé de vos dégustations.</span></li>'
+      + '<li><span class="ti">📍</span><span><b>Situer</b> retrouve la bouteille dans le plan de cave ; <b>Modifier</b> change sa fiche.</span></li>'
+      + '<li><span class="ti">🛒</span><span>Hors stock : la carte affiche le <b>prix et le lieu du dernier achat</b> ; « J’ai racheté une bouteille » les met à jour.</span></li></ul>' },
+  { ico: "📖", kicker: "Étape 5 · Déguster", title: "Vos notes d’abord", tab: "tasting", target: "#tab-tasting .tasting-head", mobileTarget: "#tab-tasting .tasting-head",
+    html: '<ul><li><span class="ti">📚</span><span>En arrivant, vous voyez <b>toutes vos notes déjà prises</b>, rangées par vin et dépliées.</span></li>'
+      + '<li><span class="ti">＋</span><span><b>Nouvelle dégustation</b> : choisissez un vin en stock ou créez-en un nouveau ; la fiche s’affiche alors au-dessus.</span></li>'
+      + '<li><span class="ti">🎯</span><span>Notez <b>Œil /3, Nez /7 et Bouche /10</b> (note sur 20), le profil, les arômes, un commentaire, un accord et une photo. Après « Enregistrer », la note rejoint la liste.</span></li></ul>' },
+  { ico: "＋", kicker: "Étape 6 · Ajouter", title: "Ajouter ou modifier un vin", tab: "add", target: "#wineForm .grid-2",
+    html: '<ul><li><span class="ti">📝</span><span>Nom, millésime, couleur, région, quantité et prix.</span></li>'
+      + '<li><span class="ti">⏳</span><span>Choisissez un <b>profil de garde</b> : Wine Manager estime la fenêtre idéale (apogée → à boire avant).</span></li>'
+      + '<li><span class="ti">🛒</span><span>Indiquez le <b>lieu et la date du dernier achat</b> : ils seront affichés quand la bouteille ne sera plus en stock.</span></li></ul>' },
+  { ico: "🗺️", kicker: "Étape 7 · Plan de cave", title: "Où est chaque bouteille ?", tab: "plan", target: "#tab-plan .editor-toolbar",
+    html: '<ul><li><span class="ti">➕</span><span>Ajoutez des <b>étagères</b>, des <b>îlots centraux</b> et des <b>murs</b> ; déplacez-les à la souris ou au doigt.</span></li>'
+      + '<li><span class="ti">🔳</span><span>La <b>vue de dessus</b> montre la pièce entière, la <b>vue de face</b> montre les étages et les places.</span></li>'
+      + '<li><span class="ti">🍷</span><span>Choisissez un « <b>Vin à placer</b> », puis cliquez un emplacement dans la vue de face pour le ranger.</span></li></ul>' },
+  { ico: "🧭", kicker: "Étape 8 · Envies", title: "Selon mes envies", tab: "home", target: ".wish-card",
+    html: '<ul><li><span class="ti">❓</span><span>Répondez à quatre questions : <b>couleur</b>, <b>arômes</b>, <b>style</b> et <b>accord</b> avec un plat.</span></li>'
+      + '<li><span class="ti">🎯</span><span>Wine Manager classe vos <b>vins déjà notés</b> et affiche le meilleur choix avec un <b>% de correspondance</b>.</span></li></ul>',
+    tip: "Les vins jamais dégustés ne sont pas proposés : notez-les d’abord pour améliorer les suggestions !" },
+  { ico: "🎨", kicker: "Étape 9 · Paramètres", title: "Thèmes et mises à jour", tab: "settings", target: "#themeGrid",
+    html: '<ul><li><span class="ti">🎨</span><span>Cinq <b>thèmes visuels</b> : Bordeaux classique, Or & Ivoire, Rosé & Olivier, Forêt & Cuivre et Nuit & Champagne (sombre).</span></li>'
+      + '<li><span class="ti">⬆️</span><span>Wine Manager vérifie s’il existe une <b>version plus récente</b> et peut l’installer pour vous, sans perdre vos données.</span></li>'
+      + '<li><span class="ti">🎓</span><span>Ce guide reste disponible ici et dans le menu, via « Guide de démarrage ».</span></li></ul>' },
+  { ico: "🎉", kicker: "C’est parti", title: "À vous de jouer !", tab: "home", target: null,
+    html: '<p>Vous connaissez maintenant l’essentiel. Commencez simplement :</p>'
+      + '<ul><li><span class="ti">1️⃣</span><span>Ajoutez vos vins (ou modifiez les exemples).</span></li>'
+      + '<li><span class="ti">2️⃣</span><span>Rangez-les dans le plan de cave.</span></li>'
+      + '<li><span class="ti">3️⃣</span><span>Notez chaque dégustation : plus vous notez, meilleurs sont les conseils « Selon mes envies ».</span></li></ul>',
+    tip: "Le badge rouge du menu Stock signale les vins à ouvrir en priorité." },
+];
+let tourStep = 0;
+let tourActive = false;
+let tourTimers = [];
+
+function initTour(){
+  const t = $("#tour"); if (!t) return;
+  t.addEventListener("click", (e)=>{ if (e.target === t) closeTour(); });
+  const tc = $("#tourClose"); if (tc) tc.onclick = ()=> closeTour();
+  const tp = $("#tourPrev"); if (tp) tp.onclick = ()=> goTourStep(tourStep - 1);
+  const tn = $("#tourNext"); if (tn) tn.onclick = ()=>{ if (tourStep >= TOUR_STEPS.length - 1) closeTour(); else goTourStep(tourStep + 1); };
+  const sg = $("#sideGuideBtn"); if (sg) sg.onclick = ()=> startTour();
+  const sgb = $("#settingsGuideBtn"); if (sgb) sgb.onclick = ()=> startTour();
+  document.addEventListener("keydown", (e)=>{
+    if (!tourActive) return;
+    if (e.key === "Escape"){ e.preventDefault(); closeTour(); }
+    else if (e.key === "ArrowRight"){ e.preventDefault(); if (tourStep < TOUR_STEPS.length - 1) goTourStep(tourStep + 1); }
+    else if (e.key === "ArrowLeft"){ e.preventDefault(); if (tourStep > 0) goTourStep(tourStep - 1); }
+  });
+  window.addEventListener("resize", ()=>{ if (tourActive) layoutTour(false); });
+}
+// Proposée une seule fois : au premier lancement (marqueur local wm-tour-done)
+function maybeAutoStartTour(){
+  let seen = false;
+  try{ seen = !!localStorage.getItem(TOUR_KEY); }catch(e){}
+  if (seen) return;
+  setTimeout(()=>{ if (!tourActive) startTour(); }, 1200);
+}
+function startTour(){
+  const t = $("#tour"); if (!t) return;
+  // referme les fenêtres éventuellement ouvertes (envies, notes, rachat, choix du vin, photo)
+  ["closeWishModal","closeNotesModal","closeRebuyModal","closeTastePicker","closeLightbox"].forEach(fn=>{ try{ if (typeof window[fn] === "function") window[fn](); }catch(e){} });
+  tourActive = true;
+  t.hidden = false;
+  goTourStep(0);
+}
+function closeTour(){
+  const t = $("#tour"); if (!t) return;
+  tourActive = false;
+  tourTimers.forEach(id => clearTimeout(id)); tourTimers = [];
+  t.hidden = true;
+  const sp = $("#tourSpot"); if (sp) sp.hidden = true;
+  try{ localStorage.setItem(TOUR_KEY, "1"); }catch(e){}
+  syncBodyScroll();
+}
+function goTourStep(i){
+  const t = $("#tour"); if (!t || !tourActive) return;
+  tourStep = Math.max(0, Math.min(TOUR_STEPS.length - 1, i));
+  const step = TOUR_STEPS[tourStep];
+  // l'écran derrière la visite montre la page dont on parle
+  if (step.tab && currentTab !== step.tab) setTab(step.tab);
+  const ico = $("#tourIco"); if (ico) ico.textContent = step.ico;
+  const kick = $("#tourKicker"); if (kick) kick.textContent = step.kicker || "Visite guidée";
+  const title = $("#tourTitle"); if (title) title.textContent = step.title;
+  const body = $("#tourBody"); if (body) body.innerHTML = step.html + (step.tip ? '<p class="tour-tip">💡 ' + step.tip + '</p>' : "");
+  const dots = $("#tourDots");
+  if (dots) dots.innerHTML = TOUR_STEPS.map((s, k)=> '<span class="tour-dot' + (k === tourStep ? " on" : (k < tourStep ? " done" : "")) + '"></span>').join("");
+  const prev = $("#tourPrev"), next = $("#tourNext");
+  if (prev) prev.hidden = tourStep === 0;
+  if (next) next.textContent = tourStep >= TOUR_STEPS.length - 1 ? "🎉 C’est parti !" : "Suivant →";
+  const card = $("#tourCard"); if (card) card.scrollTop = 0;
+  syncBodyScroll();
+  // placement immédiat, puis après le changement d'onglet et la fin de tout défilement
+  tourTimers.forEach(id => clearTimeout(id)); tourTimers = [];
+  layoutTour(true);
+  requestAnimationFrame(()=> layoutTour(false));
+  const st = tourStep;
+  tourTimers.push(setTimeout(()=>{ if (tourActive && tourStep === st) layoutTour(false); }, 130));
+  tourTimers.push(setTimeout(()=>{ if (tourActive && tourStep === st) layoutTour(false); }, 380));
+  tourTimers.push(setTimeout(()=>{ if (tourActive && tourStep === st) layoutTour(false); }, 700));
+}
+// Place le projecteur sur l'élément dont parle l'étape et la carte à côté (ou au centre / en bas sur mobile)
+function layoutTour(scrollFirst){
+  const t = $("#tour"), card = $("#tourCard"), spot = $("#tourSpot");
+  if (!t || !card || !spot || t.hidden || !tourActive) return;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const narrow = vw < 820;
+  const step = TOUR_STEPS[tourStep] || {};
+  const sel = (narrow && step.mobileTarget !== undefined) ? step.mobileTarget : step.target;
+  let r = null;
+  if (sel){
+    const el = document.querySelector(sel);
+    if (el && el.getClientRects().length) r = el.getBoundingClientRect();
+    if (r){
+      // zone « idéale » : la cible est dans la moitié haute de l'écran, sous la barre du haut
+      const zoneTop = 64, zoneBottom = narrow ? vh * 0.42 : vh * 0.40;
+      const good = r.top >= zoneTop && r.top <= Math.max(zoneBottom, zoneTop + 30) && r.left >= -1 && r.right <= vw + 1;
+      if (scrollFirst || !good){
+        const y = Math.max(0, window.scrollY + r.top - (narrow ? 84 : 108));
+        window.scrollTo(0, y);
+        r = el.getBoundingClientRect();
+      }
+    }
+  }
+  // Projecteur : seulement si la cible est entièrement visible et pas trop grande
+  let hasSpot = !!(r && r.width > 8 && r.height > 8 && r.top >= 56 && r.bottom <= vh - 6 && r.height <= vh * 0.56 && r.width <= vw - 16);
+  const cw = card.offsetWidth, ch = card.offsetHeight;
+  const m = 12;
+  let left, top;
+  if (narrow){
+    left = Math.max(8, (vw - cw) / 2);
+    top = vh - ch - 10;
+    // si la cible passe sous la carte, on laisse tomber le projecteur
+    if (hasSpot && r.bottom + 8 > top){ hasSpot = false; }
+  } else {
+    left = Math.max(m, Math.min(vw - cw - m, (hasSpot ? r.left + r.width / 2 : vw / 2) - cw / 2));
+    if (hasSpot){
+      const pad = 10, sy = r.top - 6, sh = r.height + 12, sx = r.left - 6, sw = r.width + 12;
+      const below = vh - (sy + sh) - pad - m, above = sy - pad - m;
+      if (below >= ch) top = sy + sh + pad;
+      else if (above >= ch) top = sy - pad - ch;
+      else top = (vh - ch) / 2;
+    } else {
+      top = (vh - ch) / 2;
+    }
+  }
+  top = Math.max(m, Math.min(vh - ch - m, top));
+  left = Math.max(8, Math.min(vw - cw - 8, left));
+  card.style.left = Math.round(left) + "px";
+  card.style.top = Math.round(top) + "px";
+  t.classList.toggle("dim", !hasSpot);
+  if (hasSpot){
+    const pad = 6;
+    spot.hidden = false;
+    spot.style.left = Math.round(r.left - pad) + "px";
+    spot.style.top = Math.round(r.top - pad) + "px";
+    spot.style.width = Math.round(r.width + pad * 2) + "px";
+    spot.style.height = Math.round(r.height + pad * 2) + "px";
+  } else {
+    spot.hidden = true;
+  }
+}

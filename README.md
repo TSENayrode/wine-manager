@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.4.0)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.5.0)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -28,11 +28,21 @@ Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'enveloppe
 - **🧭 Selon mes envies** : quiz (couleur, arômes, style, accord) qui conseille le vin **déjà noté** le plus proche avec un % de correspondance, le détail par critère et les actions voir la fiche / situer / noter
 - **🎨 Thèmes** : cinq ambiances visuelles dans Paramètres (Bordeaux classique, Or & Ivoire, Rosé & Olivier, Forêt & Cuivre, Nuit & Champagne sombre), mémorisées sur l'ordinateur
 - **⬆️ Mise à jour intégrée** : vérifie la dernière version publiée sur GitHub et, si besoin, la télécharge, remplace le programme et redémarre l'application (bouton dans la barre latérale ou dans Paramètres)
+- **🎓 Guide de démarrage** : visite guidée en 11 étapes (bienvenue, accueil, stock, carte d'un vin, dégustation, ajout d'un vin, plan de cave, « Selon mes envies », thèmes et mises à jour) qui met l'élément concerné en surbrillance et affiche le bon onglet derrière ; proposée une seule fois au premier lancement, relançable à tout moment par « 🎓 Guide de démarrage » dans le menu ou dans Paramètres
 - **👃 Dégustation** : l'onglet s'ouvre sur **vos notes déjà prises**, toutes dépliées et rangées par vin ; bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock**, la fiche de saisie passe alors au-dessus des notes et se referme après enregistrement ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (rail horizontal Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; étoile en Y à trois branches pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
 - **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables (voir ci-dessous)
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel, et champs facultatifs **lieu d'achat** / **date du dernier achat**
 
-Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés.
+Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.5.0 — Visite guidée pour les nouveaux
+
+- **Un tutoriel en 11 étapes** qui présente chaque fonctionnalité : bienvenue, accueil (*Ma cave en un coup d'œil*), tuiles de l'accueil, onglets du Stock, carte d'un vin, notes de dégustation, ajout d'un vin, plan de cave, « Selon mes envies », thèmes et mises à jour, puis « À vous de jouer ».
+- À chaque étape, **l'élément concerné est mis en surbrillance** (projecteur doré autour de la zone, le reste de l'écran est assombri) et **l'onglet correspondant s'affiche derrière** ; la carte explique l'élément en quelques points, avec une astuce quand c'est utile.
+- Navigation avec **Précédent / Suivant**, les **flèches du clavier** (← / →), les points d'étape ; fermeture par **Échap**, la croix ou un clic sur le fond.
+- **Proposée une seule fois**, automatiquement, au premier lancement ; refermée, elle est marquée comme vue (mémorisé sur l'ordinateur).
+- **Relançable à tout moment** : bouton **« 🎓 Guide de démarrage »** dans le menu latéral, ou carte « Guide de démarrage » dans les Paramètres avec « Revoir la visite guidée ».
+- Sur mobile (écran étroit), la carte se place en bas de l'écran et le projecteur s'efface quand la cible est trop grande ou passée derrière la carte. Fonctionne avec les cinq thèmes.
 
 ## Nouveautés v0.4.0 — Vos notes d'abord, notes depuis le stock, dernier achat
 
