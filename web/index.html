@@ -40,6 +40,7 @@
     </div>
     <div class="side-foot">Wine Manager <span id="sideVersion">v0.3</span> • HTML/CSS + Rust</div>
   </aside>
+  <div id="sideScrim" class="side-scrim" hidden></div>
 
   <main class="main">
     <header class="topbar">
@@ -48,7 +49,7 @@
         <h1 id="pageTitle">Ma cave</h1>
         <p id="pageSub">Vue d’ensemble, alertes et dernières dégustations</p>
       </div>
-      <button class="btn btn-gold" data-goto="add">＋ Ajouter un vin</button>
+      <button class="btn btn-gold topbar-add" data-goto="add">＋ <span class="topbar-add-txt">Ajouter un vin</span></button>
     </header>
 
     <div id="photoLightbox" class="photo-lightbox" hidden role="dialog" aria-modal="true" aria-label="Photo de la dégustation">
@@ -142,13 +143,16 @@
           <span class="search-icon">🔎</span>
           <input id="searchInput" type="search" placeholder="Rechercher un vin, une région, un cépage…">
         </div>
-        <label class="field inline"><span>Couleur</span>
-          <select id="colorFilter">
-            <option value="Tous">Toutes</option><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option>
-          </select>
-        </label>
-        <label class="check" id="sortUrgentWrap"><input type="checkbox" id="sortUrgent" checked> Urgents d’abord</label>
-        <button type="button" class="chip-toggle" id="stockUnratedChip" aria-pressed="false" title="Afficher seulement les vins en stock qui n’ont encore jamais été notés">📝 Reste à noter <span id="stockUnratedCount"></span></button>
+        <button type="button" class="chip-toggle stock-filter-toggle" id="stockFilterToggle" aria-expanded="false" aria-controls="stockFilters">🎛 Filtres</button>
+        <div class="stock-filters" id="stockFilters">
+          <label class="field inline"><span>Couleur</span>
+            <select id="colorFilter">
+              <option value="Tous">Toutes</option><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option>
+            </select>
+          </label>
+          <label class="check" id="sortUrgentWrap"><input type="checkbox" id="sortUrgent" checked> Urgents d’abord</label>
+          <button type="button" class="chip-toggle" id="stockUnratedChip" aria-pressed="false" title="Afficher seulement les vins en stock qui n’ont encore jamais été notés">📝 Reste à noter <span id="stockUnratedCount"></span></button>
+        </div>
         <span class="muted" id="stockCount"></span>
       </div>
       <p class="hint" id="stockHint">Tri par urgence : hors fenêtre en premier, puis fin de fenêtre proche, puis garde.</p>
@@ -643,11 +647,26 @@
       <div id="originSide" class="origin-side"></div>
     </div>
     <div class="origin-foot">
-      <span class="hint origin-foot-hint">🌍 Monde → pays → région → AOC : cliquez pour explorer, ou utilisez les listes à droite.</span>
+      <span class="hint origin-foot-hint" id="originHint">🌍 Monde → pays → région → AOC : cliquez pour explorer, ou utilisez les listes à droite.</span>
       <button type="button" class="btn btn-primary" id="originPickBtn" hidden>✓ Choisir cette origine</button>
     </div>
   </div>
 </div>
+
+<!-- Feuille « options du vin » (mobile) : la vignette du stock ouvre ce panneau -->
+<div id="wineSheet" class="wine-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="wsTitle">
+  <div class="ws-scrim" data-sheet-act="close"></div>
+  <div class="ws-box" id="wineSheetBox" tabindex="-1"></div>
+</div>
+
+<!-- Navigation basse (mobile) : les onglets principaux à portée de pouce -->
+<nav class="mobile-nav" id="mobileNav" aria-label="Navigation principale">
+  <button type="button" class="mnav-btn active" data-tab="home"><span class="mnav-ico" aria-hidden="true">🏠</span><small>Ma cave</small></button>
+  <button type="button" class="mnav-btn" data-tab="stock"><span class="mnav-ico" aria-hidden="true">🍾</span><small>Stock</small><i class="mnav-badge" id="mnavStockBadge" hidden></i></button>
+  <button type="button" class="mnav-btn mnav-add" data-tab="add"><span class="mnav-ico" aria-hidden="true">＋</span><small>Ajouter</small></button>
+  <button type="button" class="mnav-btn" data-tab="tasting"><span class="mnav-ico" aria-hidden="true">👃</span><small>Déguster</small></button>
+  <button type="button" class="mnav-btn" id="mnavMore"><span class="mnav-ico" aria-hidden="true">☰</span><small>Plus</small></button>
+</nav>
 
 <!-- Visite guidée (tutoriel pour les nouveaux) -->
 <div id="tour" class="tour" hidden role="dialog" aria-modal="true" aria-labelledby="tourTitle">

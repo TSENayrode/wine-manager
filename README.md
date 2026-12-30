@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.6.0)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.7.0)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -22,7 +22,9 @@ cargo run --release
 - `docs/fiche-technique-vierge.pdf` — modèle de fiche technique vierge
 - `photos/` — dossier créé à côté du fichier de données pour les photos des fiches de dégustation (fichiers JPEG)
 
-Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'envelopper la page dans une WebView) — l'UI est déjà responsive.
+## Sur mobile
+- La même application s'adapte aux téléphones (≤ 720 px) : **barre de navigation basse** (Ma cave, Stock, ＋ Ajouter, Déguster, Plus), **vignettes de stock compactes** qui ouvrent une **feuille d'options du vin**, **filtres repliables** et **carte d'origine en plein écran**.
+- Il suffit d'héberger `web/` + le même backend (ou d'envelopper la page dans une WebView) et d'ouvrir l'adresse depuis le téléphone sur le réseau local.
 
 ## Fonctionnalités
 - **🏠 Ma cave** : salutation et résumé de la cave, tuiles cliquables (à boire vite, prêts à boire, à noter, hors stock), répartition par couleur, fenêtre de garde, mini-plan de la cave, colonnes « Prêts à boire » / « Reste à noter », dernières dégustations
@@ -35,11 +37,28 @@ Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'enveloppe
 - **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables (voir ci-dessous)
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel, et champs facultatifs **lieu d'achat** / **date du dernier achat**
 - **🏷️ Étagères nommées et typées** : nom modifiable et **type de vins** facultatif (Rouges, Blancs, Rosés, Pétillants, Mixtes, Champagnes ou texte libre) affichés sur l'étagère dans les deux vues du plan, avec les couleurs réellement rangées (voir ci-dessous)
-- **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** schématique Monde → pays → région → AOC et appellations personnalisées (voir ci-dessous)
+- **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** en SVG (zones viticoles réelles) recentrée sur la région du vin, exploration libre, et appellations personnalisées (voir ci-dessous)
+- **📱 Mobile** : navigation basse, vignettes de stock cliquables → feuille d'options du vin, filtres repliables, carte d'origine plein écran (voir ci-dessous)
 - **🌐 Import depuis le web** : depuis « Ajouter un vin », recherche par nom ou adresse d'une page produit → **aperçu éditable** → ajout à la cave ou ouverture dans le formulaire (voir ci-dessous)
 - **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.7.0 — Carte d'origine ciblée sur le vin, mobile allégé
+
+### 🗺️ Carte d'origine : les régions viticoles du vin, en SVG
+- La carte d'un pays est dessinée avec de **vraies zones viticoles SVG** : contour du pays, cellules de régions découpées par ce contour (41 pays, plus de 400 zones), libellé sur la zone concernée.
+- **Pour un vin, la carte ne propose que sa région** : elle est mise en couleur sur le pays, les autres régions restent en repère très pâle et ne sont plus cliquables (fini les zones qui submergent la carte).
+- En ouvrant la région, seule la **sous-région de votre AOC** est active (Médoc, Graves… pour Bordeaux) ; l'appellation du vin est affichée en avant et les autres AOC sont repliées derrière « Voir les N autres AOC de … ».
+- Le panneau latéral et le fil d'Ariane suivent le vin : **« 🍷 Mon vin › France › Bordeaux › Margaux »**, description de la région, bouton « Voir la région ».
+- **Explorer librement** reste accessible à tout moment (« Explorer librement les N régions de … », « Explorer toutes les AOC de … »), avec un bouton « Revenir à la région de mon vin ». La fenêtre de choix d'origine du formulaire garde son fonctionnement (Monde → pays → région → AOC).
+
+### 📱 Mobile : moins d'informations à l'écran, des vignettes cliquables
+- **Barre de navigation basse** : Ma cave, Stock (avec la pastille des vins urgents), ＋ Ajouter, Déguster et **Plus** (ouvre le menu latéral, refermé en touchant le voile).
+- **Stock en vignettes compactes** : nom, couleur et statut, puis une flèche **« Options »** (ou un simple appui sur la vignette) ouvre la **feuille d'options du vin** : fenêtre idéale, emplacement, valeur en cave, meilleure note, dernière dégustation, notes, quantité − / ＋, « J'ai bu une bouteille » (ou « J'ai racheté une bouteille » hors stock), puis **Déguster / noter, Notes, Situer, Origine, Fiche technique, Modifier, Supprimer**.
+- **Filtres repliables** : bouton **« 🎛 Filtres (N) »** qui déplie couleur, tri « Urgents d'abord » et « Reste à noter » ; le compteur de vins reste visible.
+- **Carte d'origine en plein écran** : carte limitée à 38 % de la hauteur, fil d'Ariane et listes tactiles, bouton de validation collé en bas.
+- Bouton « ＋ » de la barre du haut réduit à une icône sur téléphone ; aucun débordement horizontal sur les six onglets.
 
 ## Nouveautés v0.6.0 — Origine, import web, fiches techniques et étagères typées
 

@@ -1340,6 +1340,7 @@ button.hero-chip-alert:hover{background:#fff}
 .geo-crumb{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:700}
 .geo-crumb:hover{border-color:var(--gold)}
 .geo-crumb.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.geo-crumb-anchor{background:var(--note-bg);border-color:var(--gold);color:var(--note-ink);max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .geo-sep{color:var(--muted)}
 .geo-crumb-cur{font-size:12.5px;font-weight:700;color:var(--brand)}
 .origin-body{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:16px;min-height:0;flex:1;overflow:hidden}
@@ -1373,24 +1374,60 @@ button.hero-chip-alert:hover{background:#fff}
 .geo-zoom-btn{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700}
 .geo-zoom-btn:hover{border-color:var(--gold)}
 .geo-zoom-btn.on{background:var(--brand);border-color:var(--brand);color:#fff}
-.geo-country-svg .geo-land{fill:var(--panel);stroke:var(--line);stroke-width:.8}
-.geo-country-svg .geo-country{fill:var(--panel);stroke:var(--line);cursor:default}
-.geo-country-svg .geo-country.on{fill:var(--panel);stroke:var(--brand);stroke-width:1.2;stroke-opacity:.45}
-.geo-region{cursor:pointer}
-.geo-region circle{fill:var(--brand);stroke:#fff;stroke-width:1.2;transition:fill .15s}
-.geo-region text{font-size:5.4px;font-weight:700;fill:var(--ink);text-anchor:middle;paint-order:stroke;stroke:var(--card2);stroke-width:1.8px;stroke-linejoin:round;pointer-events:none}
-.geo-region:hover circle{fill:var(--gold)}
-.geo-region.on circle{fill:var(--gold);stroke:var(--brand);stroke-width:1.7}
-.geo-region.off circle{fill:var(--muted)}
-.geo-region text.geo-num{fill:#fff;stroke:none;font-size:4.4px;font-weight:800}
+
+/* Carte d’un pays : contour + zones viticoles SVG */
+.geo-country-svg{max-height:56vh}
+.geo-country-svg .geo-land{fill:var(--panel);stroke:none}
+.geo-country-svg .geo-outline{fill:none;stroke:var(--line);stroke-width:1.1;stroke-linejoin:round;pointer-events:none}
+.geo-cell{fill:var(--brand);fill-opacity:.2;stroke:var(--panel2);stroke-width:.7;stroke-linejoin:round;cursor:pointer;transition:fill-opacity .15s,stroke .15s}
+.geo-cell.p1{fill-opacity:.3}.geo-cell.p2{fill-opacity:.23}.geo-cell.p3{fill-opacity:.34}.geo-cell.p4{fill-opacity:.27}.geo-cell.p5{fill-opacity:.17}
+.geo-cell:hover{fill-opacity:.52;stroke:var(--gold);stroke-width:1.1}
+.geo-cell:focus-visible{outline:none;stroke:var(--gold);stroke-width:1.4}
+.geo-cell.on{fill:var(--brand);fill-opacity:.86;stroke:var(--card2);stroke-width:1.4}
+.geo-cell.on:hover{fill-opacity:.95}
+.geo-cell.dim{fill-opacity:.12}
+.geo-cell.dim:hover{fill-opacity:.45}
+.geo-cell.ghost{fill-opacity:.06;stroke:none;pointer-events:none}
+.geo-cell.focus-on{fill:var(--brand);fill-opacity:.9;stroke:var(--card2);stroke-width:1.4;cursor:pointer}
+.geo-cell.focus-on:hover{fill-opacity:1;stroke:var(--gold)}
+.geo-cell-lbl{font-weight:800;fill:var(--ink);text-anchor:middle;paint-order:stroke;stroke:var(--panel2);stroke-width:2.6px;stroke-linejoin:round;pointer-events:none}
+.geo-cell-lbl.focus{fill:#fff;stroke:var(--brand);stroke-width:2.8px}
+.geo-map-note{margin:2px 0 0;text-align:center;font-size:12px;color:var(--muted)}
+.geo-nomap{text-align:center}
+
+/* Mode « vin » : carte de l’appellation, région et sous-région du vin */
+.geo-focus-panel{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;background:var(--panel);border:1px dashed var(--line);border-radius:18px;padding:26px 18px;min-height:220px}
+.geo-focus-kicker{display:inline-block;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--gold-text);margin-bottom:2px}
+.geo-focus-panel .geo-focus-aoc{font-size:24px;font-weight:800;color:var(--brand);line-height:1.15;overflow-wrap:anywhere}
+.geo-focus-level{font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--gold-text);background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:2px 9px}
+.geo-focus-panel p{margin:6px 0 0;font-size:13.5px;line-height:1.45;color:var(--ink2);max-width:420px}
+.geo-focus-card{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:14px;padding:12px 14px;margin:6px 0 8px}
+.geo-focus-card b{display:block;font-size:19px;color:var(--brand);line-height:1.2}
+.geo-focus-card small{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-top:1px}
+.geo-focus-card p{margin:6px 0 0;font-size:13px;line-height:1.45;color:var(--ink2)}
+.geo-focus-actions{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.geo-explore-link{display:inline-block;margin-top:10px}
+.geo-back-wine{display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;border:1px solid var(--gold);background:var(--note-bg);color:var(--note-ink);border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:800}
+.geo-back-wine:hover{filter:brightness(1.04)}
+.geo-more{margin-top:8px}
+.geo-more>summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--brand);padding:6px 0}
+.geo-more>summary:hover{color:var(--brand2,var(--brand))}
+.geo-aoc-focus .geo-aoc-row{border-color:var(--gold);background:var(--panel)}
+
+/* Niveau région : sous-régions schématiques */
 .geo-region-svg .geo-region-bg{fill:var(--panel);stroke:var(--line);stroke-dasharray:2 3}
 .geo-zone{fill:var(--line);stroke:var(--card2);stroke-width:1.4;cursor:pointer;transition:fill .15s}
 .geo-zone:hover{stroke:var(--gold);stroke-width:2.4}
 .geo-zone.on{fill:var(--brand)}
 .geo-zone.sel{stroke:var(--gold);stroke-width:2.6;stroke-dasharray:6 3}
+.geo-zone.off{pointer-events:none;opacity:.35}
+.geo-zone:focus-visible{outline:none;stroke:var(--gold);stroke-width:2.6}
 .geo-zone-lbl{font-size:10.5px;font-weight:700;fill:var(--ink);text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:var(--panel2);stroke-width:3px;stroke-linejoin:round}
 .geo-zone-lbl.sel{fill:var(--brand)}
 .geo-zone-lbl-sub{font-size:7.6px;font-weight:600;fill:var(--ink2);stroke-width:2.6px}
+.geo-region-svg.focus .geo-zone-lbl{font-size:12px}
+
+/* Listes d’AOC, de régions et de pays */
 .geo-cloud{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
 .geo-cloud-item{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:999px;padding:6px 11px;font-size:12.5px;font-weight:600}
 .geo-cloud-item small{color:var(--muted);font-weight:600;margin-left:4px}
@@ -1404,7 +1441,6 @@ button.hero-chip-alert:hover{background:#fff}
 .geo-pick-row:hover{border-color:var(--gold);background:var(--panel)}
 .geo-pick-row.on{border-color:var(--brand);background:var(--panel);box-shadow:inset 0 0 0 1px var(--brand)}
 .geo-pick-meta{font-size:11.5px;font-weight:700;color:var(--muted);white-space:nowrap}
-.geo-num-badge{display:inline-grid;place-items:center;min-width:19px;height:19px;border-radius:999px;background:var(--brand);color:#fff;font-size:11px;font-weight:800;padding:0 5px}
 .geo-region-desc{margin:0 0 6px;font-size:13px;line-height:1.45;color:var(--ink)}
 .geo-in{font-size:12px;font-weight:600;color:var(--muted)}
 .geo-zones{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
@@ -1425,3 +1461,124 @@ button.hero-chip-alert:hover{background:#fff}
 .geo-aoc-desc{font-size:12px;color:var(--muted);line-height:1.35}
 .geo-link{border:0;background:none;color:var(--brand);font-weight:700;text-decoration:underline;padding:0;font-size:12.5px}
 
+/* Carte d’origine sur mobile : plein écran, carte compacte, listes tactiles */
+@media (max-width:820px){
+  .origin-modal{padding:0;align-items:stretch}
+  .origin-box{width:100%;max-height:none;height:100%;border-radius:0;border:0;padding:12px 14px calc(14px + env(safe-area-inset-bottom))}
+  .origin-head h3{font-size:19px}
+  .origin-crumbs{margin:8px 0;gap:5px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .origin-crumbs::-webkit-scrollbar{display:none}
+  .geo-crumb{white-space:nowrap;flex:0 0 auto}
+  .origin-map{min-height:0;padding:6px;border-radius:14px;margin-bottom:10px}
+  .geo-svg{max-height:38vh}
+  .origin-side h4{font-size:16px}
+  .geo-pick-row,.geo-aoc-row{padding:11px 12px;min-height:44px}
+  .geo-zone-chip,.geo-cloud-item{padding:8px 13px;min-height:38px}
+  .origin-foot{position:sticky;bottom:0;background:var(--card2);margin-top:8px;padding:10px 0 4px}
+  .origin-foot-hint{font-size:11.5px;flex-basis:100%}
+  #originPickBtn{width:100%;padding:13px 18px;font-size:15px}
+  .geo-cell-lbl{stroke-width:3.2px}
+}
+
+/* ===== Mobile : navigation basse, voile, feuille « options du vin », vignettes compactes ===== */
+.stock-filters{display:flex;gap:14px;align-items:end;flex-wrap:wrap}
+.stock-filter-toggle{display:none}
+.side-scrim{position:fixed;inset:0;z-index:39;background:var(--scrim);backdrop-filter:blur(2px);display:none}
+.mobile-nav{display:none}
+.wine-open{display:none}
+
+/* Feuille « options du vin » (ouverte depuis une vignette du stock) */
+.wine-sheet{position:fixed;inset:0;z-index:75;display:flex;align-items:flex-end;justify-content:center}
+.wine-sheet[hidden]{display:none}
+.ws-scrim{position:absolute;inset:0;background:var(--scrim);backdrop-filter:blur(2px)}
+.ws-box{position:relative;width:min(560px,100%);max-height:88vh;overflow-y:auto;overscroll-behavior:contain;background:var(--card2);color:var(--ink);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;box-shadow:0 -16px 44px rgba(0,0,0,.32);padding:6px 18px calc(18px + env(safe-area-inset-bottom));animation:wsUp .2s ease;outline:none}
+@keyframes wsUp{from{transform:translateY(26px);opacity:.55}to{transform:none;opacity:1}}
+.ws-grip{width:42px;height:5px;border-radius:999px;background:var(--line);margin:2px auto 10px}
+.ws-head{display:flex;align-items:flex-start;gap:10px}
+.ws-head-txt{flex:1;min-width:0}
+.ws-kicker{display:inline-block;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--gold-text)}
+.ws-head h3{margin:2px 0 0;font-size:21px;line-height:1.2;color:var(--brand);overflow-wrap:anywhere}
+.ws-vintage{margin-top:3px;font-size:13px;color:var(--ink2);line-height:1.35}
+.ws-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.ws-close{flex:0 0 auto}
+.ws-status{margin-top:10px;font-weight:800;font-size:14.5px;line-height:1.3}
+.ws-status.ok{color:var(--ok)}
+.ws-status.wait{color:var(--gold-text)}
+.ws-status.late{color:var(--danger)}
+.ws-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.ws-meta>div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}
+.ws-meta span{display:block;font-size:10.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+.ws-meta b{display:block;font-size:14px;margin-top:1px;overflow-wrap:anywhere}
+.ws-meta small{font-weight:600;color:var(--muted)}
+.ws-notes{margin-top:8px;font-size:13px;line-height:1.4;color:var(--ink2);font-style:italic;background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:7px 10px}
+.ws-qty{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
+.ws-qty .qty-btn{width:46px;height:46px;font-size:22px;flex:0 0 auto}
+.ws-qty .qty-val{flex:1;min-width:0;font-size:16px;text-align:center}
+.ws-drink{width:100%;min-height:42px;justify-content:center}
+.ws-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.ws-act{min-height:46px;justify-content:center;font-size:14px;padding:10px 10px}
+.ws-act-wide{grid-column:1/-1}
+
+@media (max-width:820px){
+  .side-scrim:not([hidden]){display:block}
+}
+
+/* Téléphone : interface allégée, une action principale par vignette, le reste dans la feuille */
+@media (max-width:720px){
+  .main{padding:0 12px calc(96px + env(safe-area-inset-bottom))}
+  .topbar{margin:0 -12px;padding:10px 12px;gap:10px}
+  .topbar .topbar-add{width:42px;height:42px;padding:0;display:inline-grid;place-items:center;font-size:19px;border-radius:12px;flex:0 0 auto}
+  .topbar-add-txt{display:none}
+  .page-head h1{font-size:20px}
+  .page-head p{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .toast{bottom:calc(86px + env(safe-area-inset-bottom));z-index:95}
+  .tab{padding-top:12px}
+
+  /* Barre de navigation basse */
+  .mobile-nav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:38;background:var(--card2);border-top:1px solid var(--line);box-shadow:0 -6px 22px rgba(0,0,0,.14);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+  .mnav-btn{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:54px;border:0;background:none;color:var(--muted);border-radius:12px;padding:4px 2px;font-weight:700;cursor:pointer}
+  .mnav-btn .mnav-ico{font-size:20px;line-height:1.1}
+  .mnav-btn small{font-size:10.5px;font-weight:800;letter-spacing:.2px}
+  .mnav-btn.active{color:var(--brand)}
+  .mnav-btn:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--gold)}
+  .mnav-add .mnav-ico{display:grid;place-items:center;width:38px;height:38px;border-radius:999px;background:var(--brand);color:var(--brand-ink);font-size:22px;font-weight:800;box-shadow:0 4px 12px rgba(0,0,0,.22);margin-top:-12px;border:3px solid var(--card2);box-sizing:content-box}
+  .mnav-badge{position:absolute;top:3px;left:calc(50% + 9px);min-width:18px;height:18px;border-radius:999px;background:#d7263d;color:#fff;font-size:10.5px;font-weight:800;font-style:normal;display:grid;place-items:center;padding:0 5px}
+  .mnav-badge[hidden]{display:none}
+
+  /* Stock : recherche, bouton Filtres repliable, compteur */
+  .toolbar{gap:10px}
+  .toolbar .search-row{flex-basis:100%;min-width:0}
+  .stock-filter-toggle{display:inline-flex;margin-bottom:0;min-height:40px}
+  .stock-filters{display:none;flex-direction:column;align-items:stretch;gap:10px;flex-basis:100%;order:5;border-top:1px dashed var(--line);padding-top:10px}
+  .toolbar.open .stock-filters{display:flex}
+  .stock-filters .field.inline{margin-bottom:0;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .stock-filters .field.inline>span{margin-bottom:0;flex:0 0 auto}
+  .stock-filters .field.inline select{flex:0 1 160px;width:auto;min-width:0;max-width:64%;min-height:40px}
+  .stock-filters .check{padding-bottom:0;min-height:40px}
+  .stock-filters .chip-toggle{justify-content:center;min-height:42px}
+  .toolbar #stockCount{margin-left:auto;padding-bottom:0;font-size:13px}
+  #stockHint{display:none}
+
+  /* Vignettes du stock : version compacte, la flèche « Options » ouvre la feuille */
+  .wine-list{gap:10px}
+  .wine-card{position:relative;padding:10px 46px 10px 10px;gap:10px;align-items:center;border-radius:14px;cursor:pointer}
+  .wine-card .bottle{flex:0 0 28px;gap:2px}
+  .wine-card .bottle-svg{height:68px;width:auto;max-width:28px}
+  .wine-card .bottle .vintage{font-size:9.5px;padding:0 4px;line-height:1.35}
+  .wine-card .wine-main{gap:3px}
+  .wine-card .wine-sub,.wine-card .wine-meta,.wine-card .stock-row,.wine-card .wine-actions,.wine-card .last-buy{display:none}
+  .wine-card .wine-title{flex-wrap:nowrap;gap:6px;min-width:0}
+  .wine-card .wine-title h3{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+  .wine-card .wine-title .badge{flex:0 0 auto;font-size:10px;padding:2px 6px}
+  .wine-card .wine-title .badge.red,.wine-card .wine-title .badge-note{display:none}
+  .wine-card .wine-status{margin-top:0;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wine-open{display:flex;position:absolute;right:0;top:0;bottom:0;width:44px;border:0;border-left:1px solid var(--line);background:rgba(127,127,127,.07);color:var(--muted);flex-direction:column;align-items:center;justify-content:center;border-radius:0 14px 14px 0;cursor:pointer;padding:0;gap:2px}
+  .wine-open-arrow{order:-1;font-size:21px;font-weight:800;line-height:1;color:var(--brand)}
+  .wine-open-txt{writing-mode:vertical-rl;transform:rotate(180deg);font-size:10.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase}
+  .wine-open:active{background:var(--panel2)}
+  .wine-open:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--gold)}
+
+  /* Feuille : pleine largeur, coins plus doux */
+  .ws-box{width:100%;max-height:90vh;border-radius:24px 24px 0 0}
+  .ws-head h3{font-size:20px}
+}

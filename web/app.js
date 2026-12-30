@@ -194,6 +194,7 @@ function setTab(tab){
   if (tab !== "plan" && locateWineId !== null) clearLocate(false);
   $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + tab));
   $$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  $$(".mnav-btn[data-tab]").forEach(b => { const on = b.dataset.tab === tab; b.classList.toggle("active", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   const titles = {
     home: ["Ma cave", "Ce qui est prêt à boire, ce qui reste à noter, ce qu’il faut ouvrir en priorité"],
     stock: ["Stock & rappels", "Vos vins en stock, et ceux qui sont épuisés (déjà goûtés)"],
@@ -206,9 +207,14 @@ function setTab(tab){
   if (tab === "settings" && prev !== "settings"){ renderSettings(); if (!updateInfo.checkedAt) checkForUpdates(false, true); }
   $("#pageTitle").textContent = pair[0];
   $("#pageSub").textContent = pair[1];
-  $("#sidebar").classList.remove("open");
+  setSidebarOpen(false);
   try{ if (history.replaceState) history.replaceState(null, "", "#" + tab); }catch(e){}
   window.scrollTo({top:0, behavior:"smooth"});
+}
+// Ouvre ou ferme le menu latéral (tiroir sur mobile) et son voile
+function setSidebarOpen(open){
+  const sb = $("#sidebar"); if (sb) sb.classList.toggle("open", !!open);
+  const sc = $("#sideScrim"); if (sc) sc.hidden = !open;
 }
 function renderAll(){
   renderSidebarStats(); renderHome(); renderStock(); renderTastingSheet(); renderTastingHistory(); renderPlan(); syncPlanWineOptions(); updateOverall(); renderSettings();
@@ -221,6 +227,7 @@ function renderSidebarStats(){
   $("#statValue").textContent = Math.round(value) + " €";
   $("#statUrgent").textContent = urg;
   const badge = $("#stockBadge"); badge.hidden = urg === 0; badge.textContent = urg;
+  const mBadge = $("#mnavStockBadge"); if (mBadge){ mBadge.hidden = urg === 0; mBadge.textContent = urg; }
 }
 function heroGreeting(){
   const h = new Date().getHours();
@@ -408,6 +415,14 @@ function renderStock(){
     else if (stockUnratedOnly) hint.textContent = "Vins en stock qui n’ont encore jamais été notés : cliquez « Noter » pour ouvrir leur fiche de dégustation.";
     else hint.textContent = "Tri par urgence : hors fenêtre en premier, puis fin de fenêtre proche, puis garde. « Situer » retrouve la bouteille dans le plan.";
   }
+  const ft = $("#stockFilterToggle");
+  if (ft){
+    const nf = (cf !== "Tous" ? 1 : 0) + (stockView === "in" && !urgentFirst ? 1 : 0) + (stockView === "in" && stockUnratedOnly ? 1 : 0);
+    ft.textContent = "🎛 Filtres" + (nf ? " (" + nf + ")" : "");
+    ft.classList.toggle("active", nf > 0);
+    const tb = $("#stockToolbar");
+    ft.setAttribute("aria-expanded", tb && tb.classList.contains("open") ? "true" : "false");
+  }
   const count = $("#stockCount"); if (count) count.textContent = list.length + " vin" + (list.length > 1 ? "s" : "");
   if (!list.length){
     let title = "Votre cave est vide ici", text = "Aucun vin ne correspond. Essayez un autre filtre ou ajoutez un vin.";
@@ -448,7 +463,8 @@ function renderStock(){
         + lastBuyHTML(w)
         + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">👃 Déguster / noter</button>'+notesBtn+'<button class="btn btn-ghost" data-origin="'+w.id+'" title="Voir le pays, la région et l’AOC sur la carte">🌍 Origine</button><button class="btn btn-ghost" data-fiche="'+w.id+'" title="Fiche technique à compléter, télécharger ou imprimer">📋 Fiche technique</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
     }
-    return '<article class="wine-card '+(stockView === "in" && st.urgent?"urgent":"")+(stockView === "out" ? " out-stock" : "")+'">'+bottleHTML(w)+'<div class="wine-main">'+head+sub+status+meta+body+'</div></article>';
+    return '<article class="wine-card '+(stockView === "in" && st.urgent?"urgent":"")+(stockView === "out" ? " out-stock" : "")+'" data-wine-id="'+w.id+'">'+bottleHTML(w)+'<div class="wine-main">'+head+sub+status+meta+body+'</div>'
+      + '<button type="button" class="wine-open" data-sheet="'+w.id+'" aria-label="Voir les options de '+esc(w.name)+'"><span class="wine-open-txt">Options</span><span class="wine-open-arrow" aria-hidden="true">›</span></button></article>';
   }).join("");
   bindStockActions();
 }
@@ -469,6 +485,125 @@ function bindStockActions(){
   $$("[data-del]").forEach(b=> b.onclick = async ()=>{ if (!confirm("Supprimer ce vin de la cave ?")) return; try{ await post("/api/wines/delete", {id: Number(b.dataset.del)}); await loadState(); toast("Vin supprimé"); }catch(e){ toast(e.message, true); } });
   $$("[data-situate]").forEach(b=> b.onclick = ()=> locateWine(Number(b.dataset.situate)));
   $$("[data-wish-open]").forEach(b=> b.onclick = ()=> openWishModal());
+  // Vignettes du stock : bouton « Options » et clic sur la carte (mobile) ouvrent la feuille du vin
+  $$("[data-sheet]").forEach(b=> b.onclick = (ev)=>{ ev.stopPropagation(); openWineSheet(Number(b.dataset.sheet)); });
+  $$("#stockList .wine-card[data-wine-id]").forEach(c=> c.onclick = (ev)=>{
+    if (ev.target.closest("button, a, input, select, textarea")) return;
+    if (window.matchMedia && window.matchMedia("(max-width:720px)").matches) openWineSheet(Number(c.dataset.wineId));
+  });
+}
+// ================= Feuille « options du vin » (mobile) =================
+// La vignette du stock ouvre ce panneau : infos essentielles + toutes les actions du vin.
+let wineSheetId = null;
+function wineSheetWine(){ return wineSheetId == null ? null : (state.wines.find(x => x.id === Number(wineSheetId)) || null); }
+function closeWineSheet(){
+  const sh = $("#wineSheet"); if (!sh || sh.hidden) return;
+  sh.hidden = true; wineSheetId = null;
+  syncBodyScroll();
+}
+function renderWineSheet(w){
+  const box = $("#wineSheetBox"); if (!box || !w) return;
+  const st = wineStatus(w);
+  const ts = wineTastings(w);
+  const best = wineBestTasting(w);
+  const lastT = wineLastTasting(w);
+  const inStock = w.quantity > 0;
+  let h = '';
+  h += '<div class="ws-grip" aria-hidden="true"></div>';
+  h += '<div class="ws-head"><div class="ws-head-txt"><span class="ws-kicker">🍷 Options du vin</span>'
+    + '<h3 id="wsTitle">' + esc(w.name + (w.vintage ? " " + w.vintage : "")) + '</h3>'
+    + '<div class="ws-vintage">' + esc([w.producer, [w.region, w.aoc].filter(Boolean).join(" › "), w.grape].filter(Boolean).join(" • ") || "Origine à compléter") + '</div>'
+    + '<div class="ws-badges"><span class="badge ' + colorClass(w.color) + '">' + esc(w.color) + '</span>'
+    + (inStock && st.urgent ? '<span class="badge red">⚠ À boire vite</span>' : '')
+    + (inStock && !ts.length ? '<span class="badge badge-note">📝 À noter</span>' : '')
+    + (!inStock ? '<span class="badge badge-out">Hors stock</span>' : '')
+    + '</div></div>'
+    + '<button type="button" class="origin-close ws-close" data-sheet-act="close" aria-label="Fermer les options">✕</button></div>';
+  h += '<div class="ws-status ' + st.cls + '">' + st.text + '</div>';
+  h += '<div class="ws-meta">';
+  h += '<div><span>Fenêtre idéale</span><b>' + w.apogee_start + ' → ' + w.drink_until + '</b></div>';
+  if (inStock) h += '<div><span>Emplacement</span><b>' + esc(w.location || "—") + '</b></div>';
+  h += '<div><span>' + (inStock ? 'Valeur en cave' : 'Prix d’achat') + '</span><b>' + (inStock ? Math.round(w.price * w.quantity) + ' € <small>(' + w.price.toFixed(0) + ' € × ' + w.quantity + ')</small>' : w.price.toFixed(0) + ' €') + '</b></div>';
+  h += '<div><span>Meilleure note</span><b>' + (best ? '⭐ ' + fmtScore(overall(best)) + '/20 <small>(' + plural(ts.length, "dégustation") + ')</small>' : 'Jamais noté') + '</b></div>';
+  if (lastT && lastT.date) h += '<div><span>Dernière dégustation</span><b>' + esc(lastT.date) + '</b></div>';
+  h += '</div>';
+  if (w.notes) h += '<div class="ws-notes">📝 ' + esc(w.notes) + '</div>';
+  if (inStock){
+    h += '<div class="ws-qty"><button type="button" class="qty-btn" data-sheet-act="delta" data-delta="-1" aria-label="Retirer une bouteille">−</button>'
+      + '<span class="qty-val">' + plural(w.quantity, "bouteille") + '</span>'
+      + '<button type="button" class="qty-btn plus" data-sheet-act="delta" data-delta="1" aria-label="Ajouter une bouteille">＋</button>'
+      + '<button type="button" class="btn btn-ghost btn-sm ws-drink" data-sheet-act="drink">🍷 J’ai bu une bouteille</button></div>';
+  } else {
+    h += '<div class="ws-qty ws-qty-out"><span class="qty-val qty-zero">0 bouteille</span>'
+      + '<button type="button" class="btn btn-primary btn-sm ws-drink" data-sheet-act="rebuy">🛒 J’ai racheté une bouteille</button></div>';
+  }
+  h += '<div class="ws-actions">';
+  h += '<button type="button" class="btn btn-primary ws-act ws-act-wide" data-sheet-act="taste">' + (ts.length ? "👃 Déguster / noter" : "📝 Noter ce vin") + '</button>';
+  if (ts.length) h += '<button type="button" class="btn btn-notes ws-act" data-sheet-act="notes">📖 Notes (' + ts.length + ')</button>';
+  if (inStock) h += '<button type="button" class="btn btn-locate ws-act" data-sheet-act="situate">📍 Situer</button>';
+  h += '<button type="button" class="btn btn-ghost ws-act" data-sheet-act="origin">🌍 Origine</button>';
+  h += '<button type="button" class="btn btn-ghost ws-act" data-sheet-act="fiche">📋 Fiche technique</button>';
+  h += '<button type="button" class="btn btn-ghost ws-act" data-sheet-act="edit">✏️ Modifier</button>';
+  h += '<button type="button" class="btn btn-danger ws-act ws-act-wide" data-sheet-act="del">🗑️ Supprimer</button>';
+  h += '</div>';
+  box.innerHTML = h;
+}
+function openWineSheet(id){
+  const w = state.wines.find(x => x.id === Number(id));
+  if (!w){ toast("Vin introuvable", true); return; }
+  wineSheetId = w.id;
+  renderWineSheet(w);
+  const sh = $("#wineSheet"); if (!sh) return;
+  sh.hidden = false;
+  syncBodyScroll();
+  const box = $("#wineSheetBox"); if (box){ box.scrollTop = 0; try{ box.focus({ preventScroll: true }); }catch(e){} }
+}
+async function wineSheetAction(act, w, btn, delta){
+  if (!w) return;
+  if (act === "delta" || act === "drink"){
+    const d = act === "drink" ? -1 : Number(delta);
+    if (!d) return;
+    if (btn) btn.disabled = true;
+    try{
+      await post("/api/wines/delta", { id: w.id, delta: d });
+      await loadState();
+      const nw = state.wines.find(x => x.id === w.id);
+      if (nw && wineSheetId === w.id){
+        renderWineSheet(nw);
+        toast(act === "drink" ? "Bouteille dégustée, stock mis à jour 🍷" : (d > 0 ? "Bouteille ajoutée au stock" : "Bouteille retirée du stock"));
+      } else closeWineSheet();
+    }catch(e){ toast(e.message || "Mise à jour impossible", true); if (btn) btn.disabled = false; }
+    return;
+  }
+  if (act === "rebuy"){ closeWineSheet(); openRebuyModal(w.id); return; }
+  if (act === "taste"){ closeWineSheet(); openTastingForWine(w.id); setTab("tasting"); return; }
+  if (act === "notes"){ closeWineSheet(); openNotesModal(w.id); return; }
+  if (act === "situate"){ closeWineSheet(); locateWine(w.id); return; }
+  if (act === "origin"){ closeWineSheet(); if (window.Geo) Geo.openOrigin(w, { wineName: w.name + (w.vintage ? " " + w.vintage : "") }); return; }
+  if (act === "fiche"){ closeWineSheet(); if (typeof openFicheModal === "function") openFicheModal(w.id); return; }
+  if (act === "edit"){ closeWineSheet(); fillForm(w); return; }
+  if (act === "del"){
+    if (!confirm("Supprimer ce vin de la cave ?")) return;
+    if (btn) btn.disabled = true;
+    try{
+      await post("/api/wines/delete", { id: w.id });
+      closeWineSheet();
+      await loadState();
+      toast("Vin supprimé");
+    }catch(e){ toast(e.message || "Suppression impossible", true); if (btn) btn.disabled = false; }
+    return;
+  }
+}
+function bindWineSheet(){
+  const sh = $("#wineSheet"); if (!sh) return;
+  sh.addEventListener("click", (e)=>{
+    const el = e.target.closest("[data-sheet-act]"); if (!el || !sh.contains(el)) return;
+    const act = el.dataset.sheetAct;
+    if (act === "close"){ closeWineSheet(); return; }
+    const w = wineSheetWine(); if (!w) return;
+    wineSheetAction(act, w, el, el.dataset.delta);
+  });
+  document.addEventListener("keydown", (e)=>{ if (e.key === "Escape" && wineSheetId != null) closeWineSheet(); });
 }
 // ---- Fiche de dégustation en cours : choix du vin (nouveau ou en stock) ----
 // ================= « Situer » : retrouver un vin dans le plan =================
@@ -875,7 +1010,7 @@ function closeWishModal(){
 }
 // Bloque le défilement de la page tant qu'une fenêtre (modale) est ouverte
 function syncBodyScroll(){
-  const open = ["#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#photoLightbox", "#tour", "#originModal", "#ficheModal", "#webWineModal"].some(sel => { const el = $(sel); return el && !el.hidden; });
+  const open = ["#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#photoLightbox", "#tour", "#originModal", "#ficheModal", "#webWineModal", "#wineSheet"].some(sel => { const el = $(sel); return el && !el.hidden; });
   document.body.classList.toggle("no-scroll", open);
 }
 // ================= Fenêtre « Notes de dégustation » (accès depuis le Stock) =================
@@ -2742,7 +2877,19 @@ function webOpenInForm(){
 document.addEventListener("DOMContentLoaded", ()=>{
   bindGoto();
   $$(".nav-btn").forEach(b=> b.onclick = ()=> setTab(b.dataset.tab));
-  const mb = $("#menuBtn"); if (mb) mb.onclick = ()=> $("#sidebar").classList.toggle("open");
+  const mb = $("#menuBtn"); if (mb) mb.onclick = ()=> setSidebarOpen(!$("#sidebar").classList.contains("open"));
+  // --- Navigation basse (mobile) : onglets + bouton « Plus » (tiroir) + voile ---
+  $$(".mnav-btn[data-tab]").forEach(b => b.onclick = ()=> setTab(b.dataset.tab));
+  const mm = $("#mnavMore"); if (mm) mm.onclick = ()=> setSidebarOpen(true);
+  const scrim = $("#sideScrim"); if (scrim) scrim.onclick = ()=> setSidebarOpen(false);
+  bindWineSheet();
+  // --- Stock : bouton « Filtres » repliable sur mobile ---
+  const sft = $("#stockFilterToggle");
+  if (sft) sft.onclick = ()=>{
+    const tb = $("#stockToolbar"); if (!tb) return;
+    const open = tb.classList.toggle("open");
+    sft.setAttribute("aria-expanded", open ? "true" : "false");
+  };
   const si = $("#searchInput"); if (si) si.addEventListener("input", renderStock);
   const cf = $("#colorFilter"); if (cf) cf.addEventListener("change", renderStock);
   const su = $("#sortUrgent"); if (su) su.addEventListener("change", renderStock);
