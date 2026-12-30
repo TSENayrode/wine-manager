@@ -27,6 +27,8 @@ let wishShowAll = false;             // afficher aussi les vins qui corresponden
 let pendingUpdate = null;            // dernière version trouvée sur GitHub
 let appVersion = "";                 // version du programme renvoyée par /api/version
 let updateInfo = { status: "idle", latest: "", html: "", checkedAt: 0 };
+let notesWineId = null;              // vin dont on consulte les notes (fenêtre ouverte depuis le Stock)
+let rebuyWineId = null;              // vin en cours de rachat (fenêtre « J'ai racheté une bouteille »)
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 function wineStatus(w) {
@@ -352,6 +354,21 @@ function goStock(opts){
   setTab("stock");
   renderStock();
 }
+// Prix lisible : 24 € ou 24,50 €
+function fmtPrice(p){ const r = Math.round(Math.max(0, Number(p || 0)) * 100) / 100; return (Number.isInteger(r) ? r.toFixed(0) : r.toFixed(2).replace(".", ",")) + " €"; }
+// Date AAAA-MM-JJ → JJ/MM/AAAA (sinon texte tel quel)
+function fmtDateFR(d){ const s = String(d || ""); const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? m[3] + "/" + m[2] + "/" + m[1] : s; }
+// Ligne « Dernier achat » d'un vin hors stock : prix · lieu · date (ou invitation à compléter)
+function lastBuyHTML(w){
+  const hasPrice = Number(w.price) > 0, hasWhere = !!w.bought_where, hasDate = !!w.bought_date;
+  if (!hasPrice && !hasWhere && !hasDate) return '<div class="last-buy last-buy-empty">🛒 Dernier achat non renseigné — <button type="button" class="link-btn" data-edit="' + w.id + '">Modifier</button></div>';
+  const parts = [];
+  parts.push(hasPrice ? "<b>" + fmtPrice(w.price) + "</b>" : '<span class="muted">prix non renseigné</span>');
+  parts.push(hasWhere ? esc(w.bought_where) : '<span class="muted">lieu non renseigné</span>');
+  if (hasDate) parts.push("le " + esc(fmtDateFR(w.bought_date)));
+  const incomplete = !hasPrice || !hasWhere;
+  return '<div class="last-buy"><span class="last-buy-label">🛒 Dernier achat :</span> ' + parts.join(' <span class="lb-sep">·</span> ') + (incomplete ? ' <button type="button" class="link-btn" data-edit="' + w.id + '">Compléter</button>' : "") + '</div>';
+}
 function renderStock(){
   const q = norm(($("#searchInput") && $("#searchInput").value) || "");
   const cf = ($("#colorFilter") && $("#colorFilter").value) || "Tous";
@@ -420,13 +437,15 @@ function renderStock(){
       + (best ? ' • ⭐ Meilleure note : <b>'+fmtScore(overall(best))+'/20</b> ('+plural(ts.length, "dégustation")+')' : ' • <i>jamais noté</i>')
       + (lastT ? ' • dernière le '+esc(lastT.date||"—") : '')
       + (w.notes?' • <i>'+esc(w.notes)+'</i>':"")+'</div>';
+    const notesBtn = ts.length ? '<button class="btn btn-notes" data-notes="'+w.id+'" title="Voir le résumé des dégustations de ce vin">📖 Notes ('+ts.length+')</button>' : "";
     let body;
     if (stockView === "in"){
       body = '<div class="stock-row"><b>Stock :</b><button class="qty-btn" data-delta="-1" data-id="'+w.id+'" aria-label="Retirer une bouteille">−</button><span class="qty-val">'+plural(w.quantity, "bouteille")+'</span><button class="qty-btn plus" data-delta="1" data-id="'+w.id+'" aria-label="Ajouter une bouteille">＋</button><span class="muted">'+w.price.toFixed(0)+' € × '+w.quantity+' = <b>'+(w.price*w.quantity).toFixed(0)+' €</b></span><button class="btn btn-ghost btn-sm" data-drink="'+w.id+'">🍷 J’ai bu une bouteille</button></div>'
-        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">'+(ts.length ? "👃 Déguster / noter" : "📝 Noter ce vin")+'</button><button class="btn btn-locate" data-situate="'+w.id+'">📍 Situer</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
+        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">'+(ts.length ? "👃 Déguster / noter" : "📝 Noter ce vin")+'</button>'+notesBtn+'<button class="btn btn-locate" data-situate="'+w.id+'">📍 Situer</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
     } else {
       body = '<div class="stock-row"><b>Stock :</b><span class="qty-val qty-zero">0 bouteille</span><button class="btn btn-ghost btn-sm" data-rebuy="'+w.id+'">🛒 J’ai racheté une bouteille</button><span class="muted">Elle repassera dans « En stock ».</span></div>'
-        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">👃 Déguster / noter</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
+        + lastBuyHTML(w)
+        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">👃 Déguster / noter</button>'+notesBtn+'<button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
     }
     return '<article class="wine-card '+(stockView === "in" && st.urgent?"urgent":"")+(stockView === "out" ? " out-stock" : "")+'">'+bottleHTML(w)+'<div class="wine-main">'+head+sub+status+meta+body+'</div></article>';
   }).join("");
@@ -441,7 +460,8 @@ function bindStockActions(){
   $$("[data-taste]").forEach(b=> b.onclick = ()=>{ openTastingForWine(Number(b.dataset.taste)); setTab("tasting"); });
   $$("[data-delta]").forEach(b=> b.onclick = async ()=>{ try{ await post("/api/wines/delta", {id: Number(b.dataset.id), delta: Number(b.dataset.delta)}); await loadState(); }catch(e){ toast(e.message, true); } });
   $$("[data-drink]").forEach(b=> b.onclick = async ()=>{ try{ await post("/api/wines/delta", {id: Number(b.dataset.drink), delta: -1}); await loadState(); toast("Bouteille dégustée, stock mis à jour 🍷"); }catch(e){ toast(e.message, true); } });
-  $$("[data-rebuy]").forEach(b=> b.onclick = async ()=>{ try{ await post("/api/wines/delta", {id: Number(b.dataset.rebuy), delta: 1}); await loadState(); toast("Bouteille remise en stock 🍾"); }catch(e){ toast(e.message, true); } });
+  $$("[data-rebuy]").forEach(b=> b.onclick = ()=> openRebuyModal(Number(b.dataset.rebuy)));
+  $$("[data-notes]").forEach(b=> b.onclick = ()=> openNotesModal(Number(b.dataset.notes)));
   $$("[data-edit]").forEach(b=> b.onclick = ()=>{ const w = state.wines.find(x=> String(x.id)===b.dataset.edit); if (w) fillForm(w); });
   $$("[data-del]").forEach(b=> b.onclick = async ()=>{ if (!confirm("Supprimer ce vin de la cave ?")) return; try{ await post("/api/wines/delete", {id: Number(b.dataset.del)}); await loadState(); toast("Vin supprimé"); }catch(e){ toast(e.message, true); } });
   $$("[data-situate]").forEach(b=> b.onclick = ()=> locateWine(Number(b.dataset.situate)));
@@ -842,15 +862,98 @@ function openWishModal(){
   // garde les réponses précédentes (pratique pour ajuster), mais repart de l'étape 1
   if (!wishAnswers || !wishAnswers.color) wishAnswers = { color: "Tous", aromas: [], style: "Peu importe", pairing: "" };
   md.hidden = false;
-  document.body.classList.add("no-scroll");
+  syncBodyScroll();
   renderWishModal();
 }
 function closeWishModal(){
   const md = $("#wishModal"); if (!md) return;
   md.hidden = true;
-  const pk = $("#tastePicker"), lb = $("#photoLightbox");
-  if ((!pk || pk.hidden) && (!lb || lb.hidden)) document.body.classList.remove("no-scroll");
+  syncBodyScroll();
 }
+// Bloque le défilement de la page tant qu'une fenêtre (modale) est ouverte
+function syncBodyScroll(){
+  const open = ["#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#photoLightbox"].some(sel => { const el = $(sel); return el && !el.hidden; });
+  document.body.classList.toggle("no-scroll", open);
+}
+// ================= Fenêtre « Notes de dégustation » (accès depuis le Stock) =================
+function openNotesModal(id){
+  const w = state.wines.find(x => x.id === Number(id)); if (!w) return;
+  notesWineId = w.id;
+  const md = $("#notesModal"); if (!md) return;
+  md.hidden = false;
+  renderNotesModal();
+  syncBodyScroll();
+  const body = $("#notesBody"); if (body) body.scrollTop = 0;
+}
+function closeNotesModal(){
+  const md = $("#notesModal"); if (!md) return;
+  md.hidden = true; notesWineId = null;
+  syncBodyScroll();
+}
+function renderNotesModal(){
+  const w = state.wines.find(x => x.id === notesWineId); if (!w) return;
+  const title = $("#notesTitle"); if (title) title.textContent = (w.name || "Vin") + (w.vintage ? " " + w.vintage : "");
+  const body = $("#notesBody"); if (!body) return;
+  const ts = wineTastings(w).slice().sort((a,b)=> String(b.date || "").localeCompare(String(a.date || "")) || (Number(b.id) - Number(a.id)));
+  const best = wineBestTasting(w);
+  if (!ts.length){
+    body.innerHTML = '<div class="tasting-empty"><div class="tasting-empty-ico">📖</div><p><b>Aucune dégustation pour ce vin pour le moment.</b></p><p class="hint">Notez-le dans l’onglet Déguster : œil, nez et bouche sur 20. Sa fiche apparaîtra ici.</p></div>'
+      + '<div class="notes-actions"><button type="button" class="btn btn-primary" data-notes-open-tasting="' + w.id + '">👃 Ouvrir dans Déguster</button><button type="button" class="btn btn-ghost" data-notes-close="1">Fermer</button></div>';
+  } else {
+    let html = '<div class="notes-summary">'
+      + '<div class="notes-sum-item"><small>Dégustations</small><b>' + ts.length + '</b></div>'
+      + '<div class="notes-sum-item"><small>Meilleure note</small><b>' + fmtScore(overall(best)) + '<span>/20</span></b></div>'
+      + (ts.length > 1 ? '<div class="notes-sum-item"><small>Dernière note</small><b>' + fmtScore(overall(ts[0])) + '<span>/20</span></b></div>' : "")
+      + '<div class="notes-sum-item"><small>Stock</small><b class="notes-sum-stock">' + (w.quantity > 0 ? w.quantity + (w.quantity > 1 ? " bouteilles" : " bouteille") : "Hors stock") + '</b></div>'
+      + '</div>';
+    ts.forEach(function(t){
+      const hasProfile = [t.onctuosite, t.fraicheur, t.tanins].some(v => v !== null && v !== undefined);
+      const rows = [];
+      const aromas = Array.isArray(t.aromas) ? t.aromas.join(", ") : (t.aromas || "");
+      if (aromas) rows.push(["🌸 Arômes", aromas]);
+      if (t.visual_notes) rows.push(["👁️ Œil", t.visual_notes]);
+      if (t.nose_notes) rows.push(["👃 Nez", t.nose_notes]);
+      if (t.palate_notes) rows.push(["👅 Bouche", t.palate_notes]);
+      if (t.comment) rows.push(["💬 Commentaire", "« " + t.comment + " »"]);
+      if (t.pairing) rows.push(["🍽️ Accord mets & vins", t.pairing]);
+      let h = '<article class="note-item">'
+        + '<div class="note-item-top"><span class="note-date">📅 ' + esc(t.date || "Date inconnue") + '</span>'
+        + '<span class="tc-score" title="Note globale sur 20">' + fmtScore(overall(t)) + '<small>/20</small></span></div>'
+        + '<div class="note-item-subs"><span>👁️ Œil <b>' + fmtScore(t.visual) + '/3</b></span><span>👃 Nez <b>' + fmtScore(t.nose) + '/7</b></span><span>👅 Bouche <b>' + fmtScore(t.palate) + '/10</b></span></div>';
+      if (hasProfile) h += '<div class="profile-chips">' + tastingProfileChip("Onctuosité", t.onctuosite, "o") + tastingProfileChip("Fraîcheur", t.fraicheur, "f") + tastingProfileChip("Tanins", t.tanins, "t") + '</div>';
+      if (rows.length) h += '<dl class="note-rows">' + rows.map(r => '<div class="note-row"><dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '</dd></div>').join("") + '</dl>';
+      if (t.photo) h += '<button type="button" class="tasting-photo note-photo" data-lightbox="' + esc(photoUrl(t.photo)) + '" data-caption="' + esc((t.wine_name || "") + " — " + (t.date || "")) + '" title="Agrandir la photo" aria-label="Agrandir la photo"><img src="' + photoUrl(t.photo) + '" alt="Photo de ' + esc(t.wine_name || "") + '" loading="lazy"></button>';
+      h += '</article>';
+      html += h;
+    });
+    html += '<div class="notes-actions"><button type="button" class="btn btn-primary" data-notes-open-tasting="' + w.id + '">👃 Ouvrir dans Déguster</button><button type="button" class="btn btn-ghost" data-notes-close="1">Fermer</button></div>';
+    body.innerHTML = html;
+  }
+  $$("#notesBody [data-notes-open-tasting]").forEach(b => b.onclick = ()=>{ const id = Number(b.dataset.notesOpenTasting); closeNotesModal(); openWishWine(id); });
+  $$("#notesBody [data-notes-close]").forEach(b => b.onclick = closeNotesModal);
+  $$("#notesBody [data-lightbox]").forEach(b => b.onclick = ()=> openLightbox(b.dataset.lightbox, b.dataset.caption || ""));
+}
+
+// ================= Fenêtre « J'ai racheté une bouteille » (prix, lieu, date du dernier achat) =================
+function todayISO(){ const d = new Date(); const p = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+function openRebuyModal(id){
+  const w = state.wines.find(x => x.id === Number(id)); if (!w) return;
+  const md = $("#rebuyModal"); if (!md) return;
+  rebuyWineId = w.id;
+  const sub = $("#rebuySub");
+  if (sub) sub.innerHTML = '<b>' + esc(w.name + (w.vintage ? " " + w.vintage : "")) + '</b> — indiquez le prix, le lieu et la date de cet achat : ils seront retenus comme « dernier achat » quand la bouteille ne sera plus en stock.';
+  const pr = $("#rbPrice"); if (pr) pr.value = Number(w.price) > 0 ? w.price : "";
+  const wh = $("#rbWhere"); if (wh) wh.value = w.bought_where || "";
+  const dt = $("#rbDate"); if (dt) dt.value = todayISO();
+  md.hidden = false; syncBodyScroll();
+  if (pr) setTimeout(()=>{ try{ pr.focus(); pr.select(); }catch(e){} }, 40);
+}
+function closeRebuyModal(){
+  const md = $("#rebuyModal"); if (!md) return;
+  md.hidden = true; rebuyWineId = null;
+  syncBodyScroll();
+}
+
 
 // ================= Thèmes visuels =================
 const THEMES = [
@@ -1012,10 +1115,20 @@ function renderSettings(){
 function activeTastingWine(){
   return state.wines.find(w => w.id === activeTastingWineId) || null;
 }
+// Ordre de l'onglet Déguster : les notes déjà prises d'abord ; quand une fiche est en cours, elle passe au-dessus
+function arrangeTastingTab(){
+  const tab = $("#tab-tasting"); if (!tab) return;
+  const hist = tab.querySelector(".tasting-history-card"), bar = tab.querySelector(".tasting-bar"), sheet = $("#tastingSheet");
+  if (!hist || !bar || !sheet) return;
+  const open = !!activeTastingWineId;
+  bar.hidden = !open;
+  if (open){ tab.insertBefore(bar, hist); tab.insertBefore(sheet, hist); }
+  else { tab.insertBefore(hist, bar); }
+}
 function renderTastingSheet(){
   const sheet = $("#tastingSheet"); if (!sheet) return;
   const w = activeTastingWine();
-  if (!w){ activeTastingWineId = null; sheet.hidden = true; return; }
+  if (!w){ activeTastingWineId = null; sheet.hidden = true; arrangeTastingTab(); return; }
   sheet.hidden = false;
   const dot = $("#tCurDot");
   if (dot){ dot.textContent = (w.name || "?").trim().charAt(0).toUpperCase(); dot.className = "tc-wine-dot " + colorClass(w.color); }
@@ -1023,6 +1136,7 @@ function renderTastingSheet(){
   const meta = $("#tCurMeta");
   if (meta) meta.textContent = [w.color, w.region, w.producer].filter(Boolean).join(" · ");
   syncProfileVisibility();
+  arrangeTastingTab();
 }
 // Ouvre la fiche pour un vin déjà choisi (bouton « Noter » d'un vin en stock, ou sélection dans la fenêtre)
 function openTastingForWine(wineId){
@@ -1035,21 +1149,22 @@ function openTastingForWine(wineId){
   const k = "w:" + w.id;
   if (state.tastings.some(t => Number(t.wine_id) === w.id) && !openTastingGroups.has(k)){ openTastingGroups.add(k); }
   renderTastingHistory();
+  // la fiche vient de passer au-dessus des notes : on l'amène à l'écran (après le changement d'onglet)
+  setTimeout(()=>{ const sh = $("#tastingSheet"); if (sh && !sh.hidden && sh.scrollIntoView){ try{ sh.scrollIntoView({ block: "start", behavior: "smooth" }); }catch(e){} } }, 140);
 }
 // --- Fenêtre « Nouvelle dégustation » : nouveau vin (par défaut) ou vin en stock ---
 function openTastePicker(tab){
   const pk = $("#tastePicker"); if (!pk) return;
   tastingPickerTab = tab || "new";
   const qs = $("#tpStockSearch"); if (qs) qs.value = "";
-  pk.hidden = false; document.body.classList.add("no-scroll");
+  pk.hidden = false; syncBodyScroll();
   renderTastePicker();
   if (tastingPickerTab === "new"){ const n = $("#qwName"); if (n) setTimeout(()=>{ try{ n.focus(); }catch(e){} }, 40); }
   else { const s = $("#tpStockSearch"); if (s) setTimeout(()=>{ try{ s.focus(); }catch(e){} }, 40); }
 }
 function closeTastePicker(){
   const pk = $("#tastePicker"); if (pk) pk.hidden = true;
-  const lb = $("#photoLightbox");
-  if (!lb || lb.hidden) document.body.classList.remove("no-scroll");
+  syncBodyScroll();
 }
 function renderTastePicker(){
   const pk = $("#tastePicker"); if (!pk || pk.hidden) return;
@@ -1373,13 +1488,13 @@ function openLightbox(url, caption){
   const lb = $("#photoLightbox"), img = $("#photoLightboxImg"), cap = $("#photoLightboxCap");
   if (!lb || !img || !url) return;
   img.src = url; if (cap) cap.textContent = caption || "";
-  lb.hidden = false; document.body.classList.add("no-scroll");
+  lb.hidden = false; syncBodyScroll();
 }
 function closeLightbox(){
   const lb = $("#photoLightbox"), img = $("#photoLightboxImg");
   if (!lb) return;
   lb.hidden = true; if (img) img.removeAttribute("src");
-  const pk = $("#tastePicker"); if (!pk || pk.hidden) document.body.classList.remove("no-scroll");
+  syncBodyScroll();
 }
 function updateOverall(){
   const v = Number((($("#tVisual")||{}).value) ?? 1.5), n = Number((($("#tNose")||{}).value) ?? 3.5), p = Number((($("#tPalate")||{}).value) ?? 5);
@@ -1466,8 +1581,13 @@ function renderTastingHistory(){
   // À la première ouverture : déplier le groupe du vin sélectionné, sinon le plus récent
   if (!tastingInitDone){
     tastingInitDone = true;
-    const target = activeTastingWineId ? groups.find(g=> g.wine_id === activeTastingWineId) : null;
-    openTastingGroups.add((target || groups[0]).key);
+    if (activeTastingWineId){
+      const target = groups.find(g=> g.wine_id === activeTastingWineId);
+      openTastingGroups.add((target || groups[0]).key);
+    } else {
+      // à l'arrivée sur l'onglet Déguster : toutes les notes déjà prises sont visibles
+      groups.forEach(g=> openTastingGroups.add(g.key));
+    }
   }
   // Recherche insensible aux accents : nom du vin, date, arômes, commentaire, accord…
   const nq = norm(tastingSearchTerm.trim());
@@ -2185,6 +2305,8 @@ function fillForm(w){
   $("#fApogee").value = w.apogee_start; $("#fUntil").value = w.drink_until;
   if ($("#fShape")) $("#fShape").value = w.bottle_shape || "auto";
   $("#fLocation").value = w.location; $("#fNotes").value = w.notes;
+  if ($("#fBoughtWhere")) $("#fBoughtWhere").value = w.bought_where || "";
+  if ($("#fBoughtDate")) $("#fBoughtDate").value = w.bought_date || "";
   $("#fPreset").value = "custom";
   $("#formTitle").textContent = "✏️ Modifier le vin";
   updateStatusPreview();
@@ -2218,6 +2340,7 @@ document.addEventListener("DOMContentLoaded", ()=>{
   // --- Dégustation : fiche en cours, fenêtre de choix du vin, profil (branches), photo, historique groupé ---
   bindBranchWidget(); renderProfile();
   const ntb = $("#newTastingBtn"); if (ntb) ntb.onclick = ()=> openTastePicker("new");
+  const hntb = $("#historyNewTastingBtn"); if (hntb) hntb.onclick = ()=> openTastePicker("new");
   const tcw = $("#tChangeWineBtn"); if (tcw) tcw.onclick = ()=> openTastePicker("stock");
   const tpk = $("#tastePicker");
   if (tpk){
@@ -2308,8 +2431,10 @@ document.addEventListener("DOMContentLoaded", ()=>{
     lb.addEventListener("click", (e)=>{ if (e.target === lb || (e.target && e.target.id === "photoLightboxClose")) closeLightbox(); });
     document.addEventListener("keydown", (e)=>{
       if (e.key !== "Escape") return;
-      if (!lb.hidden) closeLightbox();
-      const pk = $("#tastePicker"); if (pk && !pk.hidden) closeTastePicker();
+      if (lb && !lb.hidden){ closeLightbox(); return; }
+      const pk = $("#tastePicker"); if (pk && !pk.hidden){ closeTastePicker(); return; }
+      const rb = $("#rebuyModal"); if (rb && !rb.hidden){ closeRebuyModal(); return; }
+      const nm = $("#notesModal"); if (nm && !nm.hidden){ closeNotesModal(); return; }
       const wmx = $("#wishModal"); if (wmx && !wmx.hidden) closeWishModal();
     });
   }
@@ -2341,7 +2466,12 @@ document.addEventListener("DOMContentLoaded", ()=>{
       openTastingDetails.delete(Number(res && res.id));
       await loadState();
       resetTasting();
+      // la dégustation est enregistrée : la fiche se referme et on revient sur les notes
+      activeTastingWineId = null;
+      renderTastingSheet();
       toast("Dégustation enregistrée" + photoNote + " 👃");
+      const hist = document.querySelector("#tab-tasting .tasting-history-card");
+      if (hist && hist.scrollIntoView){ try{ hist.scrollIntoView({ block: "start", behavior: "smooth" }); }catch(e){} }
     }catch(e){ toast(e.message, true); }
     finally{ stb.disabled = false; }
   };
@@ -2361,6 +2491,8 @@ document.addEventListener("DOMContentLoaded", ()=>{
       apogee_start: Number($("#fApogee").value||state.year), drink_until: Number($("#fUntil").value||state.year),
       bottle_shape: $("#fShape") ? $("#fShape").value : "auto",
       location: $("#fLocation").value.trim(), notes: $("#fNotes").value.trim(),
+      bought_where: $("#fBoughtWhere") ? $("#fBoughtWhere").value.trim() : "",
+      bought_date: $("#fBoughtDate") ? $("#fBoughtDate").value : "",
     };
     if (!payload.name){ toast("Le nom du vin est obligatoire", true); return; }
     if (payload.drink_until < payload.apogee_start) payload.drink_until = payload.apogee_start;
@@ -2380,6 +2512,36 @@ document.addEventListener("DOMContentLoaded", ()=>{
   if (wm){
     wm.addEventListener("click", (e)=>{ if (e.target === wm) closeWishModal(); });
     const wc = $("#wishClose"); if (wc) wc.onclick = closeWishModal;
+  }
+  // --- Fenêtre « Notes de dégustation » (depuis le Stock) ---
+  const nm = $("#notesModal");
+  if (nm){
+    nm.addEventListener("click", (e)=>{ if (e.target === nm) closeNotesModal(); });
+    const nc = $("#notesClose"); if (nc) nc.onclick = closeNotesModal;
+  }
+  // --- Fenêtre « J'ai racheté une bouteille » ---
+  const rbm = $("#rebuyModal");
+  if (rbm){
+    rbm.addEventListener("click", (e)=>{ if (e.target === rbm) closeRebuyModal(); });
+    const rbc = $("#rebuyClose"); if (rbc) rbc.onclick = closeRebuyModal;
+    const rbx = $("#rebuyCancel"); if (rbx) rbx.onclick = closeRebuyModal;
+    const rbf = $("#rebuyForm");
+    if (rbf) rbf.addEventListener("submit", async (e)=>{
+      e.preventDefault();
+      if (rebuyWineId === null) return;
+      const id = rebuyWineId;
+      const priceRaw = $("#rbPrice").value;
+      const payload = { id: id, delta: 1, bought_where: $("#rbWhere").value.trim(), bought_date: $("#rbDate").value || todayISO() };
+      if (priceRaw !== "" && !isNaN(Number(priceRaw))) payload.price = Number(priceRaw);
+      const btn = $("#rebuySubmit"); if (btn) btn.disabled = true;
+      try{
+        await post("/api/wines/delta", payload);
+        closeRebuyModal();
+        await loadState();
+        toast("Bouteille remise en stock 🍾");
+      }catch(err){ toast(err.message, true); }
+      finally{ if (btn) btn.disabled = false; }
+    });
   }
   // --- Paramètres : thèmes + mises à jour ---
   renderThemeGrid();

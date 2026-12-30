@@ -156,7 +156,24 @@
 
     <!-- TASTING -->
     <section id="tab-tasting" class="tab">
-      <div class="tasting-bar">
+      <!-- Les notes déjà prises d'abord ; quand une dégustation est en cours, la fiche passe au-dessus (voir arrangeTastingTab) -->
+      <div class="card tasting-history-card">
+        <div class="card-head tasting-head">
+          <h3>📖 Mes notes de dégustation</h3>
+          <span class="muted" id="tastingCount"></span>
+          <button class="btn btn-primary new-tasting-btn" id="historyNewTastingBtn" type="button"><span class="ntb-plus">＋</span> Nouvelle dégustation</button>
+        </div>
+        <div class="tasting-tools">
+          <label class="field tasting-search"><span>🔍 Retrouver un vin</span><input id="tastingSearch" type="search" placeholder="Nom du vin, millésime, arôme…" autocomplete="off"></label>
+          <div class="tasting-tool-actions">
+            <button class="btn btn-ghost btn-sm" id="tastingToggleAll" type="button">Tout replier</button>
+          </div>
+        </div>
+        <div id="tastingHistory" class="tasting-history"></div>
+        <input type="file" id="historyPhotoInput" accept="image/*" hidden>
+      </div>
+
+      <div class="tasting-bar" hidden>
         <button type="button" class="btn new-tasting-btn" id="newTastingBtn"><span class="ntb-plus">＋</span> Nouvelle dégustation</button>
         <span class="hint" id="tastingBarHint">Choisissez un vin en stock, ou créez un nouveau vin qui sera ajouté à votre cave.</span>
       </div>
@@ -243,21 +260,6 @@
         <button class="btn btn-gold big" id="saveTastingBtn" type="button">💾 Enregistrer la dégustation</button>
       </div>
       </div><!-- /#tastingSheet -->
-
-      <div class="card tasting-history-card">
-        <div class="card-head tasting-head">
-          <h3>📖 Fiches de dégustation</h3>
-          <span class="muted" id="tastingCount"></span>
-        </div>
-        <div class="tasting-tools">
-          <label class="field tasting-search"><span>🔍 Retrouver un vin</span><input id="tastingSearch" type="search" placeholder="Nom du vin, millésime, arôme…" autocomplete="off"></label>
-          <div class="tasting-tool-actions">
-            <button class="btn btn-ghost btn-sm" id="tastingToggleAll" type="button">Tout replier</button>
-          </div>
-        </div>
-        <div id="tastingHistory" class="tasting-history"></div>
-        <input type="file" id="historyPhotoInput" accept="image/*" hidden>
-      </div>
 
       <!-- Choix du vin pour une nouvelle dégustation -->
       <div id="tastePicker" class="taste-picker" hidden role="dialog" aria-modal="true" aria-labelledby="tastePickerTitle">
@@ -391,6 +393,11 @@
           <label class="field"><span>Quantité (bouteilles)</span><input id="fQty" type="number" min="0" value="1"></label>
           <label class="field"><span>Prix / bouteille (€)</span><input id="fPrice" type="number" min="0" step="0.5" value="25"></label>
         </div>
+        <div class="grid-2">
+          <label class="field"><span>🛒 Lieu d’achat <small>(facultatif)</small></span><input id="fBoughtWhere" type="text" maxlength="120" placeholder="Ex. Cave du coin, Domaine, site marchand…"></label>
+          <label class="field"><span>Date du dernier achat <small>(facultatif)</small></span><input id="fBoughtDate" type="date"></label>
+        </div>
+        <p class="hint">Utile quand la bouteille n’est plus en stock : Wine Manager affichera le prix et où vous l’aviez achetée la dernière fois.</p>
 
         <h4>Conservation — estimation</h4>
         <label class="field"><span>Profil de garde</span>
@@ -471,6 +478,43 @@
       <button type="button" class="tp-close" id="wishClose" aria-label="Fermer">✕</button>
     </div>
     <div id="wishBody"></div>
+  </div>
+</div>
+<!-- Fenêtre « Notes de dégustation » (accès depuis le Stock) -->
+<div id="notesModal" class="wish-modal notes-modal" hidden role="dialog" aria-modal="true" aria-labelledby="notesTitle">
+  <div class="wish-box notes-box">
+    <div class="wish-head">
+      <div>
+        <span class="wish-kicker">📖 Vos impressions</span>
+        <h3 id="notesTitle">Notes de dégustation</h3>
+      </div>
+      <button type="button" class="tp-close" id="notesClose" aria-label="Fermer">✕</button>
+    </div>
+    <div id="notesBody"></div>
+  </div>
+</div>
+<!-- Fenêtre « J'ai racheté une bouteille » : prix, lieu et date du dernier achat -->
+<div id="rebuyModal" class="wish-modal rebuy-modal" hidden role="dialog" aria-modal="true" aria-labelledby="rebuyTitle">
+  <div class="wish-box rebuy-box">
+    <div class="wish-head">
+      <div>
+        <span class="wish-kicker">🛒 Retour en stock</span>
+        <h3 id="rebuyTitle">J’ai racheté une bouteille</h3>
+      </div>
+      <button type="button" class="tp-close" id="rebuyClose" aria-label="Fermer">✕</button>
+    </div>
+    <p class="hint" id="rebuySub"></p>
+    <form id="rebuyForm" autocomplete="off">
+      <div class="grid-2">
+        <label class="field"><span>Prix payé (€)</span><input id="rbPrice" type="number" min="0" step="0.5"></label>
+        <label class="field"><span>Date de l’achat</span><input id="rbDate" type="date"></label>
+      </div>
+      <label class="field"><span>🛒 Où l’avez-vous acheté&nbsp;?</span><input id="rbWhere" type="text" maxlength="120" placeholder="Ex. Cave du coin, Domaine, site marchand…"></label>
+      <div class="rebuy-actions">
+        <button type="button" class="btn btn-ghost" id="rebuyCancel">Annuler</button>
+        <button type="submit" class="btn btn-primary" id="rebuySubmit">🍾 Remettre en stock</button>
+      </div>
+    </form>
   </div>
 </div>
 <script src="/app.js"></script>

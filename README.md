@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.3.0)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.4.0)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -24,15 +24,31 @@ Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'enveloppe
 
 ## Fonctionnalités
 - **🏠 Ma cave** : salutation et résumé de la cave, tuiles cliquables (à boire vite, prêts à boire, à noter, hors stock), répartition par couleur, fenêtre de garde, mini-plan de la cave, colonnes « Prêts à boire » / « Reste à noter », dernières dégustations
-- **🍾 Stock & rappels** : onglets « En stock » / « Hors stock », filtre « Reste à noter », bouton « Situer » (retrouve la bouteille dans le plan), recherche/filtre couleur, tri par urgence, fenêtre de conservation (début d'apogée → à boire avant), +/- de stock, « j'ai bu une bouteille »
+- **🍾 Stock & rappels** : onglets « En stock » / « Hors stock », filtre « Reste à noter », bouton « Situer » (retrouve la bouteille dans le plan), bouton **« 📖 Notes (N) »** sur les vins déjà dégustés (résumé de leurs dégustations en fenêtre, avec accès direct à l'onglet Déguster), recherche/filtre couleur, tri par urgence, fenêtre de conservation (début d'apogée → à boire avant), +/- de stock, « j'ai bu une bouteille ». Pour un vin **hors stock** : ligne **« Dernier achat : prix · lieu · date »** et rachat qui enregistre le nouveau prix, le lieu et la date du jour
 - **🧭 Selon mes envies** : quiz (couleur, arômes, style, accord) qui conseille le vin **déjà noté** le plus proche avec un % de correspondance, le détail par critère et les actions voir la fiche / situer / noter
 - **🎨 Thèmes** : cinq ambiances visuelles dans Paramètres (Bordeaux classique, Or & Ivoire, Rosé & Olivier, Forêt & Cuivre, Nuit & Champagne sombre), mémorisées sur l'ordinateur
 - **⬆️ Mise à jour intégrée** : vérifie la dernière version publiée sur GitHub et, si besoin, la télécharge, remplace le programme et redémarre l'application (bouton dans la barre latérale ou dans Paramètres)
-- **👃 Dégustation** : bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock** ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (rail horizontal Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; étoile en Y à trois branches pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
+- **👃 Dégustation** : l'onglet s'ouvre sur **vos notes déjà prises**, toutes dépliées et rangées par vin ; bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock**, la fiche de saisie passe alors au-dessus des notes et se referme après enregistrement ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (rail horizontal Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; étoile en Y à trois branches pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
 - **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables (voir ci-dessous)
-- **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel
+- **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel, et champs facultatifs **lieu d'achat** / **date du dernier achat**
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés.
+
+## Nouveautés v0.4.0 — Vos notes d'abord, notes depuis le stock, dernier achat
+
+### 📖 Déguster : vos notes d'abord
+- En arrivant sur l'onglet **Déguster**, vous voyez d'abord **toutes les notes déjà prises**, chaque vin déplié (la recherche et « Tout replier » restent disponibles).
+- Le bouton **« ＋ Nouvelle dégustation »** est dans l'en-tête des notes. Pendant une dégustation, la barre et la fiche de saisie passent **au-dessus des notes** pour rester visibles ; après « Enregistrer », la fiche se referme et vous revenez sur la liste, la nouvelle note dépliée en tête de son vin.
+
+### 📖 Notes d'un vin depuis le Stock
+- Chaque vin déjà dégusté porte un bouton **« 📖 Notes (N) »** dans le Stock (en stock comme hors stock).
+- Il ouvre une fenêtre avec le **résumé** : nombre de dégustations, meilleure note, dernière note, stock actuel, puis chaque dégustation (date, note /20, Œil / Nez / Bouche, profil, arômes, commentaire, accord, photo agrandissable).
+- Le bouton **« Ouvrir dans Déguster »** amène directement sur la fiche complète du vin dans l'historique.
+
+### 🛒 Hors stock : prix et lieu du dernier achat
+- Deux nouveaux champs facultatifs sur chaque vin : **lieu d'achat** et **date du dernier achat**, à remplir à l'ajout ou dans « Modifier ».
+- Quand un vin n'est plus en stock, sa carte affiche **« Dernier achat : prix · lieu · date »** (ou invite à compléter si le lieu ou le prix manque).
+- **« J'ai racheté une bouteille »** ouvre une petite fenêtre préremplie (prix, lieu, date du jour) : la bouteille revient en stock et ces informations deviennent le « dernier achat » retenu pour la prochaine fois où le stock tombe à zéro.
 
 ## Nouveautés v0.3.0 — Accueil repensé, stock scindé, « Selon mes envies », thèmes et mise à jour intégrée
 

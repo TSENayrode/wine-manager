@@ -1060,3 +1060,63 @@ button.hero-chip-alert:hover{background:#fff}
   .plan-locate{padding:10px 11px;gap:9px}
   .pl-main{min-width:0;flex-basis:60%}
 }
+/* ================= v0.4.0 : notes depuis le Stock, dernier achat, rachat ================= */
+/* En-tête des notes : bouton « Nouvelle dégustation » à droite */
+.tasting-head{gap:8px 12px}
+.tasting-head #tastingCount{margin-right:auto}
+.tasting-head .new-tasting-btn{flex:0 0 auto}
+
+/* Bouton « 📖 Notes (N) » sur les cartes du Stock */
+.btn-notes{background:var(--panel);color:var(--brand);border:1px solid var(--line)}
+.btn-notes:hover{background:var(--note-bg);color:var(--note-ink);border-color:var(--gold)}
+
+/* Ligne « Dernier achat » (vins hors stock) : prix · lieu · date */
+.last-buy{margin-top:10px;padding:9px 12px;border-radius:12px;background:var(--note-bg);color:var(--note-ink);border:1px solid var(--gold);font-size:13.5px;line-height:1.45;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px}
+.last-buy b{font-weight:800}
+.last-buy-label{font-weight:800}
+.last-buy .muted{color:inherit;opacity:.75}
+.lb-sep{opacity:.55}
+.last-buy-empty{background:var(--panel);color:var(--muted);border:1px dashed var(--line);align-items:center}
+.link-btn{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:700;color:var(--brand);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.link-btn:hover{opacity:.78}
+
+/* Fenêtre « Notes de dégustation » */
+.wish-box.notes-box{width:min(680px,100%);max-height:88vh;display:flex;flex-direction:column}
+.notes-box .wish-head{flex:0 0 auto}
+#notesBody{overflow-y:auto;min-height:0;padding-right:4px;display:flex;flex-direction:column;gap:12px}
+.notes-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.notes-sum-item{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.notes-sum-item small{font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em;line-height:1.25}
+.notes-sum-item b{font-size:18px;color:var(--brand);font-variant-numeric:tabular-nums;line-height:1.2}
+.notes-sum-item b span{font-size:11px;color:var(--muted);font-weight:700;margin-left:2px}
+.notes-sum-item b.notes-sum-stock{font-size:14px}
+.note-item{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--card);box-shadow:0 2px 8px rgba(43,33,24,.04)}
+.note-item-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.note-date{font-weight:700;font-size:13.5px;color:var(--muted)}
+.note-item-subs{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:13px;color:var(--muted)}
+.note-item-subs b{color:var(--ink)}
+.note-rows{margin:10px 0 0;display:flex;flex-direction:column;gap:5px}
+.note-row{display:flex;gap:8px;font-size:13.5px;line-height:1.45}
+.note-row dt{flex:0 0 auto;font-weight:700;color:var(--ink);white-space:nowrap}
+.note-row dd{margin:0;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.note-photo{margin-top:10px}
+.notes-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.notes-actions .btn{flex:0 1 auto}
+
+/* Fenêtre « J'ai racheté une bouteille » */
+.wish-box.rebuy-box{width:min(520px,100%)}
+.rebuy-box .hint{margin:0 0 12px}
+.rebuy-box .field{margin-bottom:0}
+.rebuy-box form{display:flex;flex-direction:column;gap:12px}
+.rebuy-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px}
+
+@media (max-width:640px){
+  .wish-box.notes-box{max-height:92vh}
+  .notes-summary{grid-template-columns:repeat(2,1fr)}
+  .note-row{flex-direction:column;gap:1px}
+  .notes-actions .btn{flex:1 1 auto}
+  .rebuy-actions .btn{flex:1 1 auto}
+  .last-buy{font-size:12.5px}
+  .tasting-head .new-tasting-btn{flex:1 1 auto;justify-content:center}
+}
+

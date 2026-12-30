@@ -104,6 +104,8 @@ fn api_add_wine(body: &str) -> String {
         bottle_shape: v["bottle_shape"].as_str().unwrap_or("").to_string(),
         location: v["location"].as_str().unwrap_or("").to_string(),
         notes: v["notes"].as_str().unwrap_or("").to_string(),
+        bought_where: short_text(&v["bought_where"], 120),
+        bought_date: short_text(&v["bought_date"], 10),
     };
     if wine.name.trim().is_empty() { return err("Le nom du vin est obligatoire."); }
     d.wines.push(wine);
@@ -128,6 +130,8 @@ fn api_update_wine(body: &str) -> String {
         w.bottle_shape = v["bottle_shape"].as_str().unwrap_or(&w.bottle_shape.clone()).to_string();
         w.location = v["location"].as_str().unwrap_or(&w.location.clone()).to_string();
         w.notes = v["notes"].as_str().unwrap_or(&w.notes.clone()).to_string();
+        if v.get("bought_where").is_some() { w.bought_where = short_text(&v["bought_where"], 120); }
+        if v.get("bought_date").is_some() { w.bought_date = short_text(&v["bought_date"], 10); }
     }
     save(&d);
     ok("Vin modifié ✓")
@@ -147,9 +151,19 @@ fn api_delta(body: &str) -> String {
     let id = v["id"].as_u64().unwrap_or(0);
     let delta = v["delta"].as_i64().unwrap_or(0) as i32;
     let mut d = load();
-    if let Some(w) = d.wines.iter_mut().find(|w| same_id(w.id, id)) { w.quantity = (w.quantity + delta).max(0); }
+    if let Some(w) = d.wines.iter_mut().find(|w| same_id(w.id, id)) {
+        w.quantity = (w.quantity + delta).max(0);
+        // Lors d'un rachat (ou d'un ajout de bouteille), on peut préciser le prix, le lieu et la date du dernier achat
+        if let Some(p) = v["price"].as_f64() { if p.is_finite() { w.price = p.max(0.0); } }
+        if v.get("bought_where").is_some() { w.bought_where = short_text(&v["bought_where"], 120); }
+        if v.get("bought_date").is_some() { w.bought_date = short_text(&v["bought_date"], 10); }
+    }
     save(&d);
     ok("Stock mis à jour ✓")
+}
+/// Texte court nettoyé (espaces retirés aux extrémités, longueur limitée en caractères)
+fn short_text(v: &serde_json::Value, max_chars: usize) -> String {
+    v.as_str().unwrap_or("").trim().chars().take(max_chars).collect::<String>().trim().to_string()
 }
 fn branch_value(v: &serde_json::Value, key: &str) -> Option<f32> {
     v[key].as_f64().filter(|x| x.is_finite()).map(|x| (x as f32).clamp(0.0, 10.0))

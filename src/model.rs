@@ -21,6 +21,12 @@ pub struct Wine {
     pub bottle_shape: String,
     pub location: String,
     pub notes: String,
+    /// Lieu du dernier achat (cave, domaine, site marchand…)
+    #[serde(default)]
+    pub bought_where: String,
+    /// Date du dernier achat (AAAA-MM-JJ, ou texte libre)
+    #[serde(default)]
+    pub bought_date: String,
 }
 
 impl Wine {
@@ -290,11 +296,11 @@ pub fn sample() -> Data {
             slot_wine_ids: vec![Some(3), None, Some(4),  None, None, None] },
     ];
     let wines = vec![
-        Wine { id: 1, name: "Château Exemple Rouge".into(), producer: "Domaine Exemple".into(), vintage: 2018, region: "Bordeaux".into(), color: "Rouge".into(), grape: "Cabernet Sauvignon".into(), quantity: 3, price: 24.0, apogee_start: 2024, drink_until: 2030, bottle_shape: "bordelaise".into(), location: "Mur du fond — Étagère du fond · étage 1 · place 1".into(), notes: "Exemple — remplacez par vos vins.".into() },
-        Wine { id: 2, name: "Pinot Noir Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2020, region: "Bourgogne".into(), color: "Rouge".into(), grape: "Pinot Noir".into(), quantity: 2, price: 38.0, apogee_start: 2024, drink_until: 2028, bottle_shape: "bourgogne".into(), location: "Mur du fond — Étagère du fond · étage 2 · place 2".into(), notes: String::new() },
-        Wine { id: 3, name: "Côtes du Rhône Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2019, region: "Rhône".into(), color: "Rouge".into(), grape: "Grenache, Syrah".into(), quantity: 4, price: 18.0, apogee_start: 2023, drink_until: 2027, bottle_shape: "bordelaise".into(), location: "Mur de droite — Casier de droite · étage 1 · place 1".into(), notes: String::new() },
-        Wine { id: 4, name: "Brut Exemple".into(), producer: "Maison Exemple".into(), vintage: 2019, region: "Champagne".into(), color: "Pétillant".into(), grape: "Pinot Noir, Chardonnay".into(), quantity: 1, price: 45.0, apogee_start: 2022, drink_until: 2028, bottle_shape: "champagne".into(), location: "Mur de droite — Casier de droite · étage 1 · place 3".into(), notes: String::new() },
-        Wine { id: 5, name: "Riesling Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2021, region: "Alsace".into(), color: "Blanc".into(), grape: "Riesling".into(), quantity: 2, price: 16.0, apogee_start: 2024, drink_until: 2029, bottle_shape: "alsace".into(), location: "Mur du fond — Étagère du fond · étage 3 · place 3".into(), notes: "Flûte alsacienne — exemple de forme de bouteille.".into() },
+        Wine { id: 1, name: "Château Exemple Rouge".into(), producer: "Domaine Exemple".into(), vintage: 2018, region: "Bordeaux".into(), color: "Rouge".into(), grape: "Cabernet Sauvignon".into(), quantity: 3, price: 24.0, apogee_start: 2024, drink_until: 2030, bottle_shape: "bordelaise".into(), location: "Mur du fond — Étagère du fond · étage 1 · place 1".into(), notes: "Exemple — remplacez par vos vins.".into(), bought_where: "Cave du quartier (exemple)".into(), bought_date: "2025-11-08".into() },
+        Wine { id: 2, name: "Pinot Noir Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2020, region: "Bourgogne".into(), color: "Rouge".into(), grape: "Pinot Noir".into(), quantity: 2, price: 38.0, apogee_start: 2024, drink_until: 2028, bottle_shape: "bourgogne".into(), location: "Mur du fond — Étagère du fond · étage 2 · place 2".into(), notes: String::new(), bought_where: String::new(), bought_date: String::new() },
+        Wine { id: 3, name: "Côtes du Rhône Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2019, region: "Rhône".into(), color: "Rouge".into(), grape: "Grenache, Syrah".into(), quantity: 4, price: 18.0, apogee_start: 2023, drink_until: 2027, bottle_shape: "bordelaise".into(), location: "Mur de droite — Casier de droite · étage 1 · place 1".into(), notes: String::new(), bought_where: String::new(), bought_date: String::new() },
+        Wine { id: 4, name: "Brut Exemple".into(), producer: "Maison Exemple".into(), vintage: 2019, region: "Champagne".into(), color: "Pétillant".into(), grape: "Pinot Noir, Chardonnay".into(), quantity: 1, price: 45.0, apogee_start: 2022, drink_until: 2028, bottle_shape: "champagne".into(), location: "Mur de droite — Casier de droite · étage 1 · place 3".into(), notes: String::new(), bought_where: "Site du producteur (exemple)".into(), bought_date: "2025-06-21".into() },
+        Wine { id: 5, name: "Riesling Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2021, region: "Alsace".into(), color: "Blanc".into(), grape: "Riesling".into(), quantity: 2, price: 16.0, apogee_start: 2024, drink_until: 2029, bottle_shape: "alsace".into(), location: "Mur du fond — Étagère du fond · étage 3 · place 3".into(), notes: "Flûte alsacienne — exemple de forme de bouteille.".into(), bought_where: String::new(), bought_date: String::new() },
     ];
     Data { wines, tastings: vec![], plan: CavePlanData { plan } }
 }
