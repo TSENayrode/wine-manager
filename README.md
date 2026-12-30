@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.2.0)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.3.0)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -16,22 +16,51 @@ cargo run --release
 
 ## Architecture
 - `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`)
-- `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/tastings`, `/api/plan/update`…)
+- `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/tastings`, `/api/plan/update`, `/api/version`, `/api/update/install`…)
 - `src/model.rs` — modèle de données : vins, dégustations (profil, photo), plan de cave (murs ajoutés + étagères à étages), avec migration automatique des anciens plans
 - `photos/` — dossier créé à côté du fichier de données pour les photos des fiches de dégustation (fichiers JPEG)
 
 Pour le mobile : il suffit d'héberger `web/` + le même backend (ou d'envelopper la page dans une WebView) — l'UI est déjà responsive.
 
 ## Fonctionnalités
-- **🏠 Ma cave** : alertes « à boire en priorité », statistiques, aperçu du plan, dernières dégustations
-- **🍾 Stock & rappels** : recherche/filtre couleur, tri par urgence, fenêtre de conservation (début d'apogée → à boire avant), +/- de stock, « j'ai bu une bouteille »
+- **🏠 Ma cave** : salutation et résumé de la cave, tuiles cliquables (à boire vite, prêts à boire, à noter, hors stock), répartition par couleur, fenêtre de garde, mini-plan de la cave, colonnes « Prêts à boire » / « Reste à noter », dernières dégustations
+- **🍾 Stock & rappels** : onglets « En stock » / « Hors stock », filtre « Reste à noter », bouton « Situer » (retrouve la bouteille dans le plan), recherche/filtre couleur, tri par urgence, fenêtre de conservation (début d'apogée → à boire avant), +/- de stock, « j'ai bu une bouteille »
+- **🧭 Selon mes envies** : quiz (couleur, arômes, style, accord) qui conseille le vin **déjà noté** le plus proche avec un % de correspondance, le détail par critère et les actions voir la fiche / situer / noter
+- **🎨 Thèmes** : cinq ambiances visuelles dans Paramètres (Bordeaux classique, Or & Ivoire, Rosé & Olivier, Forêt & Cuivre, Nuit & Champagne sombre), mémorisées sur l'ordinateur
+- **⬆️ Mise à jour intégrée** : vérifie la dernière version publiée sur GitHub et, si besoin, la télécharge, remplace le programme et redémarre l'application (bouton dans la barre latérale ou dans Paramètres)
 - **👃 Dégustation** : bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock** ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (rail horizontal Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; étoile en Y à trois branches pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
 - **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables (voir ci-dessous)
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés.
 
-## Nouveautés — Dégustation repensée : note sur 20, schémas gradués et choix du vin
+## Nouveautés v0.3.0 — Accueil repensé, stock scindé, « Selon mes envies », thèmes et mise à jour intégrée
+
+### 🏠 « Ma cave » plus claire et parlante
+- Un bandeau d'accueil qui résume la cave en une phrase (bouteilles, valeur, vins à ouvrir en priorité, vins à noter) avec des **chips cliquables**.
+- Quatre **tuiles** : « à boire vite », « prêts à boire », « à noter », « hors stock » — un clic ouvre l'onglet Stock avec le bon filtre.
+- Une carte **« Votre cave en un coup d'œil »** : répartition par couleur, fenêtre de garde (à boire vite / dans la fenêtre / à garder) et **mini-plan** cliquable.
+- Deux colonnes **« Prêts à boire »** (avec boutons Situer / Noter) et **« Reste à noter »**, puis la carte **« Selon mes envies »** et les dernières dégustations.
+
+### 🍾 Stock : « En stock » / « Hors stock », « Situer » et « Reste à noter »
+- Deux onglets : **En stock** (quantité > 0) et **Hors stock** (vins déjà goûtés dont le stock est épuisé, avec « J'ai racheté une bouteille »).
+- Un filtre **« Reste à noter »** n'affiche que les vins en stock jamais dégustés.
+- Le bouton **« Situer »** bascule sur le Plan de cave, ouvre le bon mur et la bonne étagère, puis **surligne l'étagère, l'emplacement et le mini-plan** avec un bandeau récapitulatif. Si le vin n'est pas rangé, le bandeau indique son emplacement noté dans la fiche et propose « Je veux le ranger » (le vin est présélectionné dans « Vin à placer »).
+
+### 🧭 « Selon mes envies »
+- Un questionnaire en 4 étapes : **couleur**, **familles d'arômes** (11 familles, plusieurs choix), **style** (léger, souple, ample, puissant, peu importe) et **accord** (8 propositions ou texte libre).
+- Seuls les **vins déjà notés** sont comparés. Le score additionne les arômes (45 %), le style (25 %), l'accord (15 %) et la note (15 %).
+- La meilleure proposition est détaillée : **% de correspondance**, raisons, quatre barres par critère (arômes, style, accord, note) et actions **Voir la fiche / Situer / Noter**. Les autres vins au-dessus de 25 % s'affichent en dessous.
+
+### 🎨 Thèmes visuels (Paramètres)
+- Cinq thèmes : **Bordeaux classique** (par défaut), **Or & Ivoire**, **Rosé & Olivier**, **Forêt & Cuivre** et **Nuit & Champagne** (thème sombre).
+- Le choix est mémorisé sur l'ordinateur et appliqué dès l'ouverture. Le plan de cave et la vue de face restent sur fond papier clair pour rester lisibles dans tous les thèmes.
+
+### ⬆️ Mise à jour depuis l'application
+- Au démarrage et depuis **Paramètres → Mises à jour** (ou le bouton de la barre latérale quand une version est disponible), Wine Manager interroge la dernière release GitHub.
+- Si une version plus récente existe, **« Installer la mise à jour »** télécharge `WineManager.exe`, remplace l'ancien programme, redémarre Wine Manager et conserve vos données (`wine_manager_data.json` et `photos/`). Un journal `wine-manager-update.log` est écrit à côté du programme en cas de souci.
+
+## Nouveautés v0.2 — Dégustation repensée : note sur 20, schémas gradués et choix du vin
 
 ### 🍷 « Nouvelle dégustation » : le vin d'abord
 - La fiche de dégustation est masquée tant qu'aucun vin n'est choisi ; l'historique des fiches reste visible en dessous. Un petit bouton **« Nouvelle dégustation »** ouvre une fenêtre de choix.

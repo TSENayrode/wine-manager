@@ -14,15 +14,28 @@ let tastingInitDone = false;
 let tastingPickerTab = "new";        // onglet de la fenêtre « Nouvelle dégustation » : "new" ou "stock"
 let profileDrag = null;              // branche en cours de glissement dans le widget de profil
 let profileFocusBranch = null;       // branche à refocaliser après un rendu clavier
+// Stock (En stock / Hors stock), « Situer », « Selon mes envies », thèmes et mises à jour
+let stockView = "in";                // "in" = vins en stock, "out" = vins épuisés (déjà goûtés)
+let stockUnratedOnly = false;        // filtre « Reste à noter » (vins en stock sans dégustation)
+let stockUrgentOnly = false;         // filtre « À boire vite » (depuis la tuile de l'accueil)
+let locateWineId = null;             // vin à retrouver dans le plan
+let locateShelfId = null;            // étagère où il est rangé (pour le surlignage)
+let wishStep = 0;                    // étape du questionnaire « Selon mes envies »
+let wishAnswers = { color: "Tous", aromas: [], style: "Peu importe", pairing: "" };
+let wishResults = null;              // résultat calculé (liste triée + critères)
+let wishShowAll = false;             // afficher aussi les vins qui correspondent peu
+let pendingUpdate = null;            // dernière version trouvée sur GitHub
+let appVersion = "";                 // version du programme renvoyée par /api/version
+let updateInfo = { status: "idle", latest: "", html: "", checkedAt: 0 };
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 function wineStatus(w) {
   const yr = state.year;
-  if (yr < w.apogee_start) return { text: "À garder — apogée dans " + (w.apogee_start - yr) + " an(s)", cls: "wait", urgent: false, ready: false };
+  if (yr < w.apogee_start) return { text: "À garder — apogée dans " + plural(w.apogee_start - yr, "an", "ans"), cls: "wait", urgent: false, ready: false };
   if (yr <= w.drink_until) {
     const left = w.drink_until - yr;
     if (left <= 1) return { text: "À boire maintenant — fin de fenêtre proche", cls: "late", urgent: true, ready: true };
-    return { text: "Dans sa fenêtre — encore " + left + " an(s)", cls: "ok", urgent: false, ready: true };
+    return { text: "Dans sa fenêtre — encore " + plural(left, "an", "ans"), cls: "ok", urgent: false, ready: true };
   }
   return { text: "Hors fenêtre — à boire en priorité", cls: "late", urgent: true, ready: false };
 }
@@ -139,7 +152,17 @@ function overall(t){ return Math.min(20, Math.max(0, Number(t.visual||0) + Numbe
 function stars(score){ const n = Math.round(score/4); return "★".repeat(Math.min(5,n)) + "☆".repeat(5-Math.min(5,n)); }
 // Note sur 20 (pas de 0,25 sur l'Œil) : 15,5 s'affiche « 15.5 », 15,75 « 15.75 » — jamais arrondie faussement
 function fmtScore(x){ const v = Math.round(Number(x || 0) * 100) / 100; return Math.abs(v * 2 - Math.round(v * 2)) < 1e-9 ? v.toFixed(1) : v.toFixed(2); }
-function norm(s){ return String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+function norm(s){ return String(s ?? "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+// Dégustations d'un vin (par identifiant) : toutes, la meilleure note, la plus récente
+function wineTastings(w){ const id = Number(w && w.id); return id ? state.tastings.filter(t => Number(t.wine_id) === id) : []; }
+function wineBestTasting(w){ const ts = wineTastings(w); if (!ts.length) return null; return ts.reduce((a, b) => overall(b) > overall(a) ? b : a); }
+function wineLastTasting(w){
+  const ts = wineTastings(w).slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || (Number(b.id) - Number(a.id)));
+  return ts[0] || null;
+}
+function unratedInStock(){ return state.wines.filter(w => w.quantity > 0 && wineTastings(w).length === 0); }
+function bottleCount(n){ return n + " bouteille" + (n > 1 ? "s" : ""); }
+function plural(n, one, many){ return n + " " + (n > 1 ? (many || one + "s") : one); }
 function toast(msg, isErr){
   const el = $("#toast");
   el.textContent = (isErr ? "⚠️ " : "✓ ") + msg;
@@ -163,17 +186,21 @@ async function loadState(){
   renderAll();
 }
 function setTab(tab){
+  const prev = currentTab;
   currentTab = tab;
+  if (tab !== "plan" && locateWineId !== null) clearLocate(false);
   $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + tab));
   $$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
   const titles = {
-    home: ["Ma cave", "Vue d’ensemble, alertes et dernières dégustations"],
-    stock: ["Stock & rappels", "Ce que vous avez, ce qui attend, ce qu’il faut boire vite"],
+    home: ["Ma cave", "Ce qui est prêt à boire, ce qui reste à noter, ce qu’il faut ouvrir en priorité"],
+    stock: ["Stock & rappels", "Vos vins en stock, et ceux qui sont épuisés (déjà goûtés)"],
     tasting: ["Dégustation", "Œil, nez, bouche sur 20 — fiches rangées par vin"],
     plan: ["Plan de cave", "Retrouvez chaque vin dans votre casier"],
     add: [editingId ? "Modifier un vin" : "Ajouter un vin", "Fiche complète + estimation de garde"],
+    settings: ["Paramètres", "Thème visuel et mises à jour de l’application"],
   };
   const pair = titles[tab] || titles.home;
+  if (tab === "settings" && prev !== "settings"){ renderSettings(); if (!updateInfo.checkedAt) checkForUpdates(false, true); }
   $("#pageTitle").textContent = pair[0];
   $("#pageSub").textContent = pair[1];
   $("#sidebar").classList.remove("open");
@@ -181,7 +208,7 @@ function setTab(tab){
   window.scrollTo({top:0, behavior:"smooth"});
 }
 function renderAll(){
-  renderSidebarStats(); renderHome(); renderStock(); renderTastingSheet(); renderTastingHistory(); renderPlan(); syncPlanWineOptions(); updateOverall();
+  renderSidebarStats(); renderHome(); renderStock(); renderTastingSheet(); renderTastingHistory(); renderPlan(); syncPlanWineOptions(); updateOverall(); renderSettings();
 }
 function renderSidebarStats(){
   const bottles = state.wines.reduce((a,w)=>a+w.quantity,0);
@@ -192,61 +219,796 @@ function renderSidebarStats(){
   $("#statUrgent").textContent = urg;
   const badge = $("#stockBadge"); badge.hidden = urg === 0; badge.textContent = urg;
 }
+function heroGreeting(){
+  const h = new Date().getHours();
+  if (h < 6) return "Bonne nuit";
+  if (h < 12) return "Bonjour";
+  if (h < 18) return "Bon après-midi";
+  return "Bonsoir";
+}
+// Ligne compacte d'un vin sur l'accueil (prêt à boire ou reste à noter)
+function homeWineRow(w, kind){
+  const st = wineStatus(w);
+  const left = w.drink_until - state.year;
+  const extra = kind === "ready"
+    ? '<span class="hwr-meta">' + (st.cls === "late" ? "fin de fenêtre proche" : "encore " + plural(left, "an", "ans")) + ' · fenêtre ' + w.apogee_start + ' → ' + w.drink_until + '</span>'
+    : '<span class="hwr-meta">' + esc([w.region, w.color, bottleCount(w.quantity)].filter(Boolean).join(" · ")) + '</span>';
+  return '<div class="home-wine' + (st.urgent ? " urgent" : "") + '">'
+    + '<span class="hwr-dot ' + colorClass(w.color) + '">' + esc((w.name || "?").trim().charAt(0).toUpperCase()) + '</span>'
+    + '<span class="hwr-main"><b>' + esc(w.name) + ' <span class="hwr-vint">' + esc(String(w.vintage || "")) + '</span></b>' + extra + '</span>'
+    + '<span class="hwr-actions">'
+    +   (kind === "ready" ? '<button type="button" class="btn btn-ghost btn-sm hwr-loc" data-situate="' + w.id + '" title="Situer dans le plan" aria-label="Situer dans le plan">📍</button>' : "")
+    +   '<button type="button" class="btn btn-primary btn-sm" data-taste="' + w.id + '">' + (kind === "ready" ? "👃 Noter" : "Noter →") + '</button>'
+    + '</span></div>';
+}
 function renderHome(){
-  const urgents = state.wines.filter(isUrgent);
-  const ready = state.wines.filter(w => wineStatus(w).ready && !isUrgent(w)).length;
-  const waiting = state.wines.filter(w => state.year < w.apogee_start).length;
-  const bottles = state.wines.reduce((a,w)=>a+w.quantity,0);
-  const value = state.wines.reduce((a,w)=>a+w.quantity*w.price,0);
+  const wines = state.wines || [];
+  const urgents = wines.filter(isUrgent);
+  const ready = wines.filter(w => w.quantity > 0 && wineStatus(w).ready && !isUrgent(w));
+  const waiting = wines.filter(w => w.quantity > 0 && state.year < w.apogee_start);
+  const inStock = wines.filter(w => w.quantity > 0);
+  const outStock = wines.filter(w => w.quantity <= 0);
+  const unrated = unratedInStock();
+  const bottles = wines.reduce((a,w)=>a+w.quantity,0);
+  const value = wines.reduce((a,w)=>a+w.quantity*w.price,0);
+
+  // --- Hero : phrase de résumé construite à partir des données ---
+  $("#heroTitle").textContent = heroGreeting() + " 🍷";
+  let summary;
+  if (!wines.length) summary = "Votre cave est vide pour l’instant : ajoutez votre premier vin, puis notez-le après dégustation.";
+  else {
+    const parts = [bottleCount(bottles) + " en cave pour " + Math.round(value) + " €"];
+    if (urgents.length) parts.push(plural(urgents.length, "vin") + " à ouvrir en priorité");
+    else if (ready.length) parts.push(plural(ready.length, "prêt", "prêts") + " à boire");
+    if (unrated.length) parts.push(plural(unrated.length, "vin") + " à noter");
+    summary = parts.join(" • ") + ".";
+  }
+  $("#heroSummary").textContent = summary;
+  const chips = [];
+  if (urgents.length) chips.push('<button type="button" class="hero-chip hero-chip-alert" data-go-stock="in" data-go-urgent="1">🚨 ' + urgents.length + ' à boire vite</button>');
+  else chips.push('<span class="hero-chip hero-chip-ok">✅ aucune urgence</span>');
+  chips.push('<span class="hero-chip">✅ ' + plural(ready.length, "prêt", "prêts") + ' à boire</span>');
+  chips.push('<button type="button" class="hero-chip" data-go-stock="in" data-go-unrated="1">📝 ' + plural(unrated.length, "vin") + ' à noter</button>');
+  chips.push('<button type="button" class="hero-chip" data-go-stock="out">🗄️ ' + outStock.length + ' hors stock</button>');
+  $("#heroChips").innerHTML = chips.join("");
+
+  // --- Tuiles rapides : 4 raccourcis parlants ---
+  const tiles = [
+    { ico: "🚨", val: urgents.length, lbl: "à boire vite", sub: urgents.length ? "hors fenêtre ou fin proche" : "rien d’urgent", cls: urgents.length ? "tile-alert" : "tile-ok", go: ' data-go-stock="in" data-go-urgent="1"' },
+    { ico: "✅", val: ready.length, lbl: "prêts à boire", sub: "dans leur fenêtre idéale", cls: "tile-ok", go: ' data-go-stock="in"' },
+    { ico: "📝", val: unrated.length, lbl: "à noter", sub: unrated.length ? "en stock, jamais goûtés" : "tout est noté !", cls: "tile-note", go: ' data-go-stock="in" data-go-unrated="1"' },
+    { ico: "🗄️", val: outStock.length, lbl: "hors stock", sub: "déjà goûtés, à racheter ?", cls: "tile-out", go: ' data-go-stock="out"' },
+  ];
+  $("#quickTiles").innerHTML = tiles.map(t => '<button type="button" class="quick-tile ' + t.cls + '"' + t.go + '><span class="qt-ico">' + t.ico + '</span><span class="qt-main"><span class="qt-val">' + t.val + '</span><span class="qt-lbl">' + t.lbl + '</span><span class="qt-sub">' + t.sub + '</span></span><span class="qt-arrow" aria-hidden="true">→</span></button>').join("");
+
+  // --- Urgences (même carte d'alerte qu'avant, en plus compact) ---
   if (urgents.length){
     $("#urgentBox").innerHTML = '<div class="alert-card"><h3>🚨 À boire en priorité</h3><p class="hint">Ces vins sortent de leur fenêtre idéale — ouvrez-les avant qu’ils ne soient trop tard.</p>' +
-      urgents.map(w=>'<div class="urgent-row"><div class="alert-bottle">'+bottleSVG(w,68)+'<span class="vintage">'+w.vintage+'</span></div><div style="flex:1;min-width:0"><b>'+esc(w.name)+' '+w.vintage+'</b><div class="muted">📍 '+esc(w.location||"—")+' • '+w.quantity+' bouteille(s) • fenêtre '+w.apogee_start+' → '+w.drink_until+'</div></div><button class="btn btn-primary btn-sm" data-taste="'+w.id+'">👃 Noter</button></div>').join("") + '</div>';
+      urgents.map(w=>'<div class="urgent-row"><div class="alert-bottle">'+bottleSVG(w,68)+'<span class="vintage">'+w.vintage+'</span></div><div class="urgent-main"><b>'+esc(w.name)+' '+w.vintage+'</b><div class="muted">📍 '+esc(w.location||"—")+' • '+plural(w.quantity, "bouteille")+' • fenêtre '+w.apogee_start+' → '+w.drink_until+'</div></div><button class="btn btn-primary btn-sm" data-situate="'+w.id+'">📍 Situer</button><button class="btn btn-primary btn-sm" data-taste="'+w.id+'">👃 Noter</button></div>').join("") + '</div>';
   } else {
-    $("#urgentBox").innerHTML = '<div class="card" style="display:flex;gap:10px;align-items:center"><span style="font-size:22px">✅</span><div><b>Aucune urgence</b><div class="hint">Tous vos vins sont encore dans les temps.</div></div></div>';
+    $("#urgentBox").innerHTML = '<div class="card ok-card"><span class="ok-ico">✅</span><div><b>Aucune urgence</b><div class="hint">Tous vos vins sont encore dans les temps.</div></div></div>';
   }
-  const stats = [["🧴", bottles, "bouteilles en cave", ""],["✅", ready, "prêts à boire", "#1e7a3c"],["⏳", waiting, "en garde (à attendre)", "#b08d45"],["⭐", state.tastings.length, "dégustations notées", "#5a46b4"],["💶", Math.round(value)+" €", "valeur estimée", ""]];
-  $("#statsGrid").innerHTML = stats.map(s=>'<div class="stat-card"><div class="ico">'+s[0]+'</div><div class="val" '+(s[3]?'style="color:'+s[3]+'"':"")+'>'+s[1]+'</div><div class="lbl">'+s[2]+'</div></div>').join("");
+
+  // --- Carte « Votre cave en un coup d’œil » : barres empilées + légende + mini-plan ---
+  const colorOrder = ["Rouge", "Blanc", "Rosé", "Pétillant"];
+  const colorTotals = colorOrder.map(c => ({ label: c, n: inStock.filter(w => w.color === c).reduce((a,w)=>a+w.quantity,0), cls: "ov-" + colorClass(c) })).filter(x => x.n > 0);
+  const totalIn = colorTotals.reduce((a,x)=>a+x.n,0);
+  if (totalIn){
+    $("#ovColorBar").innerHTML = colorTotals.map(x => '<span class="ov-seg ' + x.cls + '" style="flex:' + x.n + '" title="' + esc(x.label) + ' : ' + plural(x.n, "bouteille") + '"></span>').join("");
+    $("#ovColorLegend").innerHTML = colorTotals.map(x => '<span class="ov-leg"><i class="ov-dot ' + x.cls + '"></i>' + esc(x.label) + ' <b>' + x.n + '</b> <em>' + Math.round(x.n * 100 / totalIn) + ' %</em></span>').join("");
+  } else {
+    $("#ovColorBar").innerHTML = '<span class="ov-seg ov-empty" style="flex:1"></span>';
+    $("#ovColorLegend").innerHTML = '<span class="hint">Aucune bouteille en stock pour le moment.</span>';
+  }
+  const winOrder = [
+    { label: "À boire vite", cls: "ov-late", n: urgents.reduce((a,w)=>a+w.quantity,0) },
+    { label: "Dans la fenêtre", cls: "ov-ok", n: wines.filter(w => w.quantity > 0 && wineStatus(w).cls === "ok").reduce((a,w)=>a+w.quantity,0) },
+    { label: "À garder", cls: "ov-wait", n: waiting.reduce((a,w)=>a+w.quantity,0) },
+  ];
+  const totalWin = winOrder.reduce((a,x)=>a+x.n,0);
+  if (totalWin){
+    $("#ovWindowBar").innerHTML = winOrder.filter(x => x.n > 0).map(x => '<span class="ov-seg ' + x.cls + '" style="flex:' + x.n + '" title="' + x.label + ' : ' + plural(x.n, "bouteille") + '"></span>').join("");
+    $("#ovWindowLegend").innerHTML = winOrder.map(x => '<span class="ov-leg"><i class="ov-dot ' + x.cls + '"></i>' + x.label + ' <b>' + x.n + '</b></span>').join("");
+  } else {
+    $("#ovWindowBar").innerHTML = '<span class="ov-seg ov-empty" style="flex:1"></span>';
+    $("#ovWindowLegend").innerHTML = '<span class="hint">Rien à surveiller pour l’instant.</span>';
+  }
   renderPlanLegendHomeMini();
-  const last = [...state.tastings].reverse().slice(0,4);
+  const placedCount = (state.plan ? (state.plan.shelves || []) : []).reduce((a, sh) => a + (sh.slot_wine_ids || []).filter(id => wines.some(w => w.id === id)).length, 0);
+  const hint = $("#ovPlanHint");
+  if (hint) hint.innerHTML = wines.length
+    ? (placedCount ? '📍 <b>' + plural(placedCount, "vin") + ' rangé' + (placedCount > 1 ? 's' : '') + '</b> dans le plan sur ' + inStock.length + ' en stock — cliquez sur le mini-plan pour l’ouvrir.' : 'Aucun vin rangé dans le plan pour l’instant — cliquez sur le mini-plan pour dessiner votre cave.')
+    : 'Ajoutez un vin pour voir votre cave ici.';
+
+  // --- Prêts à boire / Reste à noter ---
+  const readyList = ready.slice().sort((a,b)=> (a.drink_until - b.drink_until) || String(a.name).localeCompare(String(b.name), "fr")).slice(0, 4);
+  const rc = $("#homeReadyCount"); if (rc) rc.textContent = ready.length ? ready.length + " vin" + (ready.length > 1 ? "s" : "") : "";
+  const rl = $("#homeReadyList");
+  if (rl) rl.innerHTML = readyList.length
+    ? readyList.map(w => homeWineRow(w, "ready")).join("") + (ready.length > 4 ? '<button type="button" class="btn btn-ghost btn-sm home-more" data-go-stock="in">Voir les ' + ready.length + ' vins prêts →</button>' : "")
+    : '<div class="home-empty"><span class="home-empty-ico">🥂</span><b>Aucun vin prêt à boire pour l’instant.</b><span class="hint">Les vins en garde s’ouvriront plus tard ; revenez quand leur fenêtre commencera.</span></div>';
+  const uc = $("#homeUnratedCount"); if (uc) uc.textContent = unrated.length ? unrated.length + " vin" + (unrated.length > 1 ? "s" : "") : "";
+  const ul = $("#homeUnratedList");
+  if (ul) ul.innerHTML = unrated.length
+    ? unrated.slice(0, 5).map(w => homeWineRow(w, "unrated")).join("")
+    : '<div class="home-empty"><span class="home-empty-ico">🎉</span><b>Tous vos vins en stock sont notés.</b><span class="hint">Quand vous ajoutez un vin, il apparaît ici jusqu’à sa première dégustation.</span></div>';
+  const more = $("#homeUnratedAll"); if (more) more.hidden = unrated.length <= 5;
+
+  // --- Dernières dégustations ---
+  const last = state.tastings.slice().sort((a,b)=> String(b.date || "").localeCompare(String(a.date || "")) || (Number(b.id) - Number(a.id))).slice(0, 4);
   $("#homeTastings").innerHTML = last.length ? last.map(t=>'<div class="tasting-item"><div class="tasting-score" title="Note globale sur 20">'+fmtScore(overall(t))+'<small>/20</small></div>'+(t.photo?'<img class="tasting-mini" src="'+photoUrl(t.photo)+'" alt="Photo de '+esc(t.wine_name)+'" loading="lazy">':"")+'<div class="tasting-meta"><b>'+esc(t.wine_name)+'</b> — le '+esc(t.date)+'<br><span class="muted">👁️ Œil '+fmtScore(t.visual)+'/3 • 👃 Nez '+fmtScore(t.nose)+'/7 • 👅 Bouche '+fmtScore(t.palate)+'/10</span>'+(t.comment?'<br><i>'+esc(t.comment)+'</i>':"")+'</div></div>').join("") : '<p class="hint">Aucune dégustation pour le moment. Touchez « Nouvelle dégustation » dans l’onglet Déguster pour noter œil, nez et bouche sur 20.</p>';
 }
 function bottleHTML(w){ return bottleSVG(w, 110); }
+function goStock(opts){
+  opts = opts || {};
+  if (opts.view) stockView = opts.view;
+  if (opts.unrated !== undefined) stockUnratedOnly = !!opts.unrated;
+  if (opts.urgent !== undefined) stockUrgentOnly = !!opts.urgent;
+  if (opts.resetFilters){
+    const si = $("#searchInput"); if (si) si.value = "";
+    const cf = $("#colorFilter"); if (cf) cf.value = "Tous";
+    const su = $("#sortUrgent"); if (su) su.checked = true;
+  }
+  setTab("stock");
+  renderStock();
+}
 function renderStock(){
-  const q = ($("#searchInput").value || "").toLowerCase();
-  const cf = $("#colorFilter").value;
-  const urgentFirst = $("#sortUrgent").checked;
-  let list = state.wines.filter(w => (cf === "Tous" || w.color === cf) && (!q || [w.name,w.region,w.producer,w.grape].join(" ").toLowerCase().includes(q)));
-  if (urgentFirst) list.sort((a,b)=> ((isUrgent(b)?1:0)-(isUrgent(a)?1:0)) || (a.drink_until-b.drink_until));
-  else list.sort((a,b)=> a.name.localeCompare(b.name));
-  $("#stockCount").textContent = list.length + " vin(s)";
+  const q = norm(($("#searchInput") && $("#searchInput").value) || "");
+  const cf = ($("#colorFilter") && $("#colorFilter").value) || "Tous";
+  const urgentFirst = !$("#sortUrgent") || $("#sortUrgent").checked;
+  const inStock = state.wines.filter(w => w.quantity > 0);
+  const outStock = state.wines.filter(w => w.quantity <= 0);
+  const unrated = unratedInStock();
+  // Onglets « En stock » / « Hors stock »
+  $$("#stockTabs .stock-tab").forEach(b => { const on = b.dataset.stockView === stockView; b.classList.toggle("active", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
+  const ic = $("#stockInCount"); if (ic) ic.textContent = inStock.length ? "(" + inStock.length + ")" : "";
+  const oc = $("#stockOutCount"); if (oc) oc.textContent = outStock.length ? "(" + outStock.length + ")" : "";
+  const chip = $("#stockUnratedChip");
+  if (chip){
+    const on = stockView === "in" && stockUnratedOnly;
+    chip.classList.toggle("active", on);
+    chip.setAttribute("aria-pressed", on ? "true" : "false");
+    chip.hidden = stockView !== "in";
+    const uc = $("#stockUnratedCount"); if (uc) uc.textContent = unrated.length ? "(" + unrated.length + ")" : "";
+  }
+  const suWrap = $("#sortUrgentWrap"); if (suWrap) suWrap.hidden = stockView !== "in";
+  let base = stockView === "in" ? inStock : outStock;
+  let list = base.filter(w => (cf === "Tous" || w.color === cf) && (!q || norm([w.name, w.region, w.producer, w.grape, String(w.vintage || "")].join(" ")).includes(q)));
+  if (stockView === "in" && stockUnratedOnly) list = list.filter(w => wineTastings(w).length === 0);
+  if (stockView === "in" && stockUrgentOnly) list = list.filter(isUrgent);
+  const lastDate = w => { const t = wineLastTasting(w); return t ? String(t.date || "") : ""; };
+  if (stockView === "in"){
+    if (urgentFirst) list.sort((a,b)=> ((isUrgent(b)?1:0)-(isUrgent(a)?1:0)) || (a.drink_until-b.drink_until));
+    else list.sort((a,b)=> String(a.name).localeCompare(String(b.name), "fr"));
+  } else {
+    list.sort((a,b)=> String(lastDate(b)).localeCompare(String(lastDate(a))) || String(a.name).localeCompare(String(b.name), "fr"));
+  }
+  const hint = $("#stockHint");
+  if (hint){
+    if (stockView === "out") hint.textContent = "Vins dont le stock est épuisé : ceux que vous avez déjà goûtés. Remettez une bouteille avec ＋ pour les retrouver en stock.";
+    else if (stockUrgentOnly) hint.textContent = "Filtre actif : uniquement les vins à boire vite (hors fenêtre ou fin de fenêtre proche). Cliquez « En stock » pour revoir toute la cave.";
+    else if (stockUnratedOnly) hint.textContent = "Vins en stock qui n’ont encore jamais été notés : cliquez « Noter » pour ouvrir leur fiche de dégustation.";
+    else hint.textContent = "Tri par urgence : hors fenêtre en premier, puis fin de fenêtre proche, puis garde. « Situer » retrouve la bouteille dans le plan.";
+  }
+  const count = $("#stockCount"); if (count) count.textContent = list.length + " vin" + (list.length > 1 ? "s" : "");
   if (!list.length){
-    $("#stockList").innerHTML = '<div class="card" style="text-align:center;padding:34px 18px"><div style="font-size:40px">🍷</div><h3>Votre cave est vide ici</h3><p class="hint">Aucun vin ne correspond. Essayez un autre filtre ou ajoutez un vin.</p><button class="btn btn-primary" data-goto="add">＋ Ajouter un vin</button></div>';
-    bindGoto(); return;
+    let title = "Votre cave est vide ici", text = "Aucun vin ne correspond. Essayez un autre filtre ou ajoutez un vin.";
+    if (stockView === "out"){ title = "Aucun vin hors stock"; text = "Tous les vins que vous possédez sont encore en cave. Un vin passe ici quand sa quantité tombe à 0."; }
+    else if (stockUrgentOnly){ title = "Aucune urgence 🎉"; text = "Aucun vin ne sort de sa fenêtre de garde en ce moment."; }
+    else if (stockUnratedOnly){ title = "Tout est noté 🎉"; text = "Tous les vins en stock ont déjà une fiche de dégustation."; }
+    else if (inStock.length && (q || cf !== "Tous")){ title = "Aucun résultat"; text = "Aucun vin en stock ne correspond à cette recherche ou à ce filtre."; }
+    $("#stockList").innerHTML = '<div class="card empty-card"><div class="empty-ico">' + (stockView === "out" ? "🗄️" : "🍷") + '</div><h3>' + title + '</h3><p class="hint">' + text + '</p>'
+      + (stockView === "in" && !inStock.length ? '<button class="btn btn-primary" data-goto="add">＋ Ajouter un vin</button>' : '')
+      + (stockView === "out" && outStock.length === 0 && inStock.length ? '<button class="btn btn-ghost" data-go-stock="in">← Revenir aux vins en stock</button>' : "")
+      + '</div>';
+    bindStockActions(); return;
   }
   $("#stockList").innerHTML = list.map(w=>{
     const st = wineStatus(w);
-    return '<article class="wine-card '+(st.urgent?"urgent":"")+'">'+bottleHTML(w)+'<div class="wine-main">'
-      +'<div class="wine-title"><h3>'+esc(w.name)+' '+w.vintage+'</h3><span class="badge '+colorClass(w.color)+'">'+esc(w.color)+'</span>'+(st.urgent?'<span class="badge red">⚠ À boire vite</span>':"")+'</div>'
-      +'<div class="wine-sub">'+esc(w.producer)+' • '+esc(w.region)+' • '+esc(w.grape)+'</div>'
-      +'<div class="wine-status '+st.cls+'">'+st.text+'</div>'
-      +'<div class="wine-meta">Fenêtre idéale : '+w.apogee_start+' → '+w.drink_until+' • 📍 '+esc(w.location||"—")+(w.notes?' • <i>'+esc(w.notes)+'</i>':"")+'</div>'
-      +'<div class="stock-row"><b>Stock :</b><button class="qty-btn" data-delta="-1" data-id="'+w.id+'">−</button><span class="qty-val">'+w.quantity+' bouteille(s)</span><button class="qty-btn plus" data-delta="1" data-id="'+w.id+'">＋</button><span class="muted">'+w.price.toFixed(0)+' € × '+w.quantity+' = <b>'+(w.price*w.quantity).toFixed(0)+' €</b></span><button class="btn btn-ghost btn-sm" data-drink="'+w.id+'">🍷 J’ai bu une bouteille</button></div>'
-      +'<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">👃 Déguster / noter</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-ghost" data-goto="plan">🗺️ Dans le plan</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>'
-      +'</div></article>';
+    const ts = wineTastings(w);
+    const best = wineBestTasting(w);
+    const lastT = wineLastTasting(w);
+    const head = '<div class="wine-title"><h3>'+esc(w.name)+' '+w.vintage+'</h3><span class="badge '+colorClass(w.color)+'">'+esc(w.color)+'</span>'
+      + (stockView === "in" && st.urgent ? '<span class="badge red">⚠ À boire vite</span>' : "")
+      + (stockView === "in" && !ts.length ? '<span class="badge badge-note">📝 À noter</span>' : "")
+      + (stockView === "out" ? '<span class="badge badge-out">Hors stock</span>' : "")
+      + '</div>';
+    const sub = '<div class="wine-sub">'+esc([w.producer, w.region, w.grape].filter(Boolean).join(" • "))+'</div>';
+    const status = '<div class="wine-status '+st.cls+'">'+st.text+'</div>';
+    const meta = '<div class="wine-meta">Fenêtre idéale : '+w.apogee_start+' → '+w.drink_until
+      + (stockView === "in" ? ' • 📍 '+esc(w.location||"—") : '')
+      + (best ? ' • ⭐ Meilleure note : <b>'+fmtScore(overall(best))+'/20</b> ('+plural(ts.length, "dégustation")+')' : ' • <i>jamais noté</i>')
+      + (lastT ? ' • dernière le '+esc(lastT.date||"—") : '')
+      + (w.notes?' • <i>'+esc(w.notes)+'</i>':"")+'</div>';
+    let body;
+    if (stockView === "in"){
+      body = '<div class="stock-row"><b>Stock :</b><button class="qty-btn" data-delta="-1" data-id="'+w.id+'" aria-label="Retirer une bouteille">−</button><span class="qty-val">'+plural(w.quantity, "bouteille")+'</span><button class="qty-btn plus" data-delta="1" data-id="'+w.id+'" aria-label="Ajouter une bouteille">＋</button><span class="muted">'+w.price.toFixed(0)+' € × '+w.quantity+' = <b>'+(w.price*w.quantity).toFixed(0)+' €</b></span><button class="btn btn-ghost btn-sm" data-drink="'+w.id+'">🍷 J’ai bu une bouteille</button></div>'
+        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">'+(ts.length ? "👃 Déguster / noter" : "📝 Noter ce vin")+'</button><button class="btn btn-locate" data-situate="'+w.id+'">📍 Situer</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
+    } else {
+      body = '<div class="stock-row"><b>Stock :</b><span class="qty-val qty-zero">0 bouteille</span><button class="btn btn-ghost btn-sm" data-rebuy="'+w.id+'">🛒 J’ai racheté une bouteille</button><span class="muted">Elle repassera dans « En stock ».</span></div>'
+        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">👃 Déguster / noter</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
+    }
+    return '<article class="wine-card '+(stockView === "in" && st.urgent?"urgent":"")+(stockView === "out" ? " out-stock" : "")+'">'+bottleHTML(w)+'<div class="wine-main">'+head+sub+status+meta+body+'</div></article>';
   }).join("");
   bindStockActions();
 }
 function bindGoto(){ $$("[data-goto]").forEach(b=> b.onclick = ()=> setTab(b.dataset.goto)); }
 function bindStockActions(){
   bindGoto();
-  // boutons générés dynamiquement (accueil alertes inclus)
+  // raccourcis de l'accueil et du stock : data-go-stock="in|out" (+ data-go-unrated / data-go-urgent)
+  $$("[data-go-stock]").forEach(b=> b.onclick = ()=> goStock({ view: b.dataset.goStock, unrated: !!b.dataset.goUnrated, urgent: !!b.dataset.goUrgent, resetFilters: true }));
+  // boutons générés dynamiquement (accueil, stock, plan, envies)
   $$("[data-taste]").forEach(b=> b.onclick = ()=>{ openTastingForWine(Number(b.dataset.taste)); setTab("tasting"); });
   $$("[data-delta]").forEach(b=> b.onclick = async ()=>{ try{ await post("/api/wines/delta", {id: Number(b.dataset.id), delta: Number(b.dataset.delta)}); await loadState(); }catch(e){ toast(e.message, true); } });
   $$("[data-drink]").forEach(b=> b.onclick = async ()=>{ try{ await post("/api/wines/delta", {id: Number(b.dataset.drink), delta: -1}); await loadState(); toast("Bouteille dégustée, stock mis à jour 🍷"); }catch(e){ toast(e.message, true); } });
+  $$("[data-rebuy]").forEach(b=> b.onclick = async ()=>{ try{ await post("/api/wines/delta", {id: Number(b.dataset.rebuy), delta: 1}); await loadState(); toast("Bouteille remise en stock 🍾"); }catch(e){ toast(e.message, true); } });
   $$("[data-edit]").forEach(b=> b.onclick = ()=>{ const w = state.wines.find(x=> String(x.id)===b.dataset.edit); if (w) fillForm(w); });
   $$("[data-del]").forEach(b=> b.onclick = async ()=>{ if (!confirm("Supprimer ce vin de la cave ?")) return; try{ await post("/api/wines/delete", {id: Number(b.dataset.del)}); await loadState(); toast("Vin supprimé"); }catch(e){ toast(e.message, true); } });
+  $$("[data-situate]").forEach(b=> b.onclick = ()=> locateWine(Number(b.dataset.situate)));
+  $$("[data-wish-open]").forEach(b=> b.onclick = ()=> openWishModal());
 }
 // ---- Fiche de dégustation en cours : choix du vin (nouveau ou en stock) ----
+// ================= « Situer » : retrouver un vin dans le plan =================
+function tastingPlacement(w){
+  const id = Number(w && w.id); if (!id || !state.plan) return null;
+  for (const sh of (state.plan.shelves || [])){
+    const idx = (sh.slot_wine_ids || []).indexOf(id);
+    if (idx >= 0){
+      return { shelf: sh, index: idx, label: shelfLocationLabel(sh, idx), full: wallName(sh.wall_id || "") + " · " + shelfLocationLabel(sh, idx), wall: sh.wall_id || "islands" };
+    }
+  }
+  return null;
+}
+function clearLocate(rerender){
+  if (locateWineId === null && locateShelfId === null) return;
+  locateWineId = null; locateShelfId = null;
+  if (rerender !== false){ renderPlan(); renderLocateBanner(); }
+}
+function locateWine(id){
+  const w = state.wines.find(x => x.id === Number(id));
+  if (!w){ toast("Vin introuvable", true); return; }
+  ensurePlan();
+  const p = tastingPlacement(w);
+  locateWineId = w.id;
+  locateShelfId = p ? p.shelf.id : null;
+  if (p){ activeWall = p.wall; selectedShelfId = p.shelf.id; selectedWallId = null; }
+  else { selectedShelfId = null; selectedWallId = null; if (!activeWall) activeWall = "north"; }
+  setTab("plan");
+  renderPlan();
+  const banner = $("#planLocate");
+  if (banner && banner.scrollIntoView){ try{ banner.scrollIntoView({ block: "start", behavior: "smooth" }); }catch(e){} }
+  const target = document.querySelector("#elevation .furniture.located") || document.querySelector("#caveCanvas .shelf-el.located");
+  if (target && target.scrollIntoView){ try{ target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); }catch(e){} }
+  if (!p) toast("« " + w.name + " » n’est pas encore rangé dans le plan");
+}
+function renderLocateBanner(){
+  const el = $("#planLocate"); if (!el) return;
+  const w = locateWineId !== null ? state.wines.find(x => x.id === locateWineId) : null;
+  if (!w){ el.hidden = true; el.innerHTML = ""; return; }
+  const p = tastingPlacement(w);
+  let html;
+  if (p){
+    html = '<span class="pl-ico">📍</span><div class="pl-main"><b>' + esc(w.name) + ' ' + esc(String(w.vintage || "")) + '</b>'
+      + '<span>' + esc(p.full) + ' — surligné dans la vue de dessus et dans la vue de face.</span></div>';
+  } else {
+    if (locateShelfId !== null){
+      locateShelfId = null;
+      $$("#elevation .located, #caveCanvas .located, #homePlan .located").forEach(n => n.classList.remove("located"));
+    }
+    const loc = (w.location || "").trim();
+    html = '<span class="pl-ico">🧭</span><div class="pl-main"><b>' + esc(w.name) + ' ' + esc(String(w.vintage || "")) + ' n’est pas encore rangé dans le plan.</b>'
+      + '<span>' + (loc ? 'Emplacement noté dans sa fiche : « ' + esc(loc) + ' ». ' : 'Aucun emplacement n’est indiqué dans sa fiche. ')
+      + 'Choisissez ce vin dans « Vin à placer » ci-dessous, puis cliquez un emplacement libre dans la vue de face.</span></div>'
+      + '<button type="button" class="btn btn-primary btn-sm" data-pl-place="' + w.id + '">📦 Je veux le ranger</button>';
+  }
+  html += '<button type="button" class="btn btn-ghost btn-sm pl-close" data-pl-close="1" aria-label="Fermer le repérage" title="Arrêter le repérage">✕</button>';
+  el.innerHTML = html;
+  el.hidden = false;
+  const place = el.querySelector("[data-pl-place]");
+  if (place) place.onclick = ()=>{
+    const sel = $("#planWine"); if (sel) sel.value = String(w.id);
+    const elev = $("#elevation"); if (elev && elev.scrollIntoView){ try{ elev.scrollIntoView({ block: "center", behavior: "smooth" }); }catch(e){} }
+    toast("Vin sélectionné : cliquez un emplacement libre dans la vue de face pour le ranger");
+  };
+  const close = el.querySelector("[data-pl-close]");
+  if (close) close.onclick = ()=> clearLocate(true);
+}
+
+// ================= « Selon mes envies » : moteur de recommandation =================
+// Familles d'arômes : mots-clés normalisés (sans accents), comparés par mot entier (pluriel accepté)
+const AROMA_FAMILIES = [
+  { id: "fruits-rouges", label: "Fruits rouges", ico: "🍓", words: ["fraise", "framboise", "cerise", "griotte", "groseille", "cassis", "mure", "myrtille", "fruits rouges", "fruit rouge"] },
+  { id: "fruits-noirs", label: "Fruits noirs & prune", ico: "🫐", words: ["cassis", "mure", "myrtille", "prune", "pruneau", "fruits noirs", "fruit noir", "cerise noire", "noir"] },
+  { id: "fruits-blancs", label: "Fruits blancs & agrumes", ico: "🍑", words: ["peche", "abricot", "poire", "pomme", "coing", "mangue", "ananas", "litchi", "fruits blancs", "fruit jaune", "agrume", "agrumes", "citron", "pamplemousse", "orange", "zeste", "zeste d'agrume"] },
+  { id: "fleurs", label: "Fleurs", ico: "🌸", words: ["fleur", "fleurs", "violette", "rose", "acacia", "tilleul", "aubepine", "jasmin", "fleurs blanches"] },
+  { id: "epices", label: "Épices & garrigue", ico: "🌿", words: ["epice", "epices", "poivre", "cannelle", "girofle", "muscade", "reglisse", "garrigue", "thym", "romarin", "herbe", "herbes", "menthe", "eucalyptus", "laurier", "anis"] },
+  { id: "boise", label: "Boisé, vanille, café", ico: "🪵", words: ["vanille", "cafe", "chocolat", "cacao", "tabac", "cuir", "boise", "boisee", "chene", "coco", "caramel", "toaste", "toastee", "grille", "grillee", "copeaux"] },
+  { id: "miel", label: "Miel & fruits confits", ico: "🍯", words: ["miel", "confit", "confiture", "fruits confits", "raisin", "datte", "figue", "nougat", "brioche", "beurre"] },
+  { id: "mineral", label: "Minéral & iodé", ico: "🪨", words: ["mineral", "minerale", "pierre", "silex", "craie", "iode", "iodee", "sal", "sale", "salins", "coquillage", "coquillages", "petrole", "pierre a fusil"] },
+  { id: "vegetal", label: "Végétal & poivron", ico: "🫑", words: ["poivron", "herbe coupee", "vegetal", "vegetale", "feuille", "buis", "the", "poireau", "asperge", "legume"] },
+  { id: "fume", label: "Fumé & torréfié", ico: "🔥", words: ["fume", "fumee", "fumeux", "cendre", "caoutchouc", "allumette", "bois brule"] },
+  { id: "fruits-secs", label: "Fruits secs & épices douces", ico: "🥜", words: ["noix", "noisette", "amande", "fruits secs", "rancio", "madere", "curry", "safran"] },
+];
+const AROMA_BY_ID = {};
+AROMA_FAMILIES.forEach(f => { AROMA_BY_ID[f.id] = f; });
+// Styles recherchés : profil cible (0..10) pour la fraîcheur, l'onctuosité et les tanins
+const WISH_STYLES = [
+  { id: "leger", label: "Léger & vif", sub: "frais, discret, sans lourdeur", ico: "🍃", target: { fraicheur: 7.5, onctuosite: 3.5, tanins: 2.5 } },
+  { id: "souple", label: "Souple & fruité", sub: "rond, gourmand, tanins doux", ico: "🍒", target: { fraicheur: 5, onctuosite: 6.5, tanins: 4 } },
+  { id: "ample", label: "Ample & généreux", sub: "plein en bouche, enveloppant", ico: "🥭", target: { fraicheur: 4, onctuosite: 7.5, tanins: 5.5 } },
+  { id: "puissant", label: "Puissant & structuré", sub: "tanins présents, longue finale", ico: "🛡️", target: { fraicheur: 5, onctuosite: 6.5, tanins: 8 } },
+  { id: "any", label: "Peu importe", sub: "laissez Wine Manager choisir", ico: "✨", target: null },
+];
+// Accords mets & vins : mots-clés reconnus (normalisés) et couleurs conseillées
+const WISH_PAIRINGS = [
+  { id: "viande-rouge", label: "Viande rouge", ico: "🥩", words: ["viande rouge", "boeuf", "steak", "entrecote", "agneau", "gigot", "gibier", "chevreuil", "sanglier", "cote de boeuf", "grillade", "barbecue"], colors: ["Rouge"] },
+  { id: "volaille", label: "Volaille & veau", ico: "🍗", words: ["volaille", "poulet", "dinde", "veau", "canard", "escalope", "roti", "rotie"], colors: ["Rouge", "Blanc"] },
+  { id: "charcuterie", label: "Charcuterie & fromages", ico: "🧀", words: ["charcuterie", "jambon", "saucisson", "fromage", "fromages", "comte", "roquefort", "camembert", "brie", "affine"], colors: ["Rouge", "Blanc"] },
+  { id: "poisson", label: "Poisson & fruits de mer", ico: "🐟", words: ["poisson", "poissons", "saumon", "thon", "cabillaud", "colin", "dorade", "bar", "truite", "crevette", "crevettes", "huitre", "huitres", "fruits de mer", "coquillage", "coquillages", "sushi", "fruits de mer"], colors: ["Blanc", "Rosé", "Pétillant"] },
+  { id: "apero", label: "Apéritif & fête", ico: "🥂", words: ["aperitif", "apero", "fete", "celebration", "bulles", "champagne", "cocktail", "anniversaire", "mariage"], colors: ["Pétillant", "Blanc", "Rosé"] },
+  { id: "cuisine-epicee", label: "Cuisine épicée & exotique", ico: "🌶️", words: ["epice", "epicee", "curry", "indien", "indienne", "mexicain", "mexicaine", "tajine", "asiatique", "wok", "sushi", "couscous", "paprika", "harissa", "piment"], colors: ["Blanc", "Rosé", "Rouge"] },
+  { id: "dessert", label: "Dessert & foie gras", ico: "🍰", words: ["dessert", "gateau", "foie gras", "tarte", "chocolat", "fruit", "fruits", "miel", "confiture", "creme brulee", "sorbet"], colors: ["Pétillant", "Blanc"] },
+  { id: "vegetarien", label: "Légumes & salades", ico: "🥗", words: ["legume", "legumes", "salade", "vrai", "pates", "riz", "risotto", "gratin", "soupe", "veloute", "omelette", "quiche", "vegetarien", "vegetarienne"], colors: ["Blanc", "Rosé", "Rouge"] },
+];
+const PAIRING_BY_ID = {};
+WISH_PAIRINGS.forEach(p => { PAIRING_BY_ID[p.id] = p; });
+const WISH_WEIGHTS = { aromes: 45, style: 25, accord: 15, note: 15 };
+
+// Cherche un mot (ou une expression) dans un texte normalisé, en respectant les limites de mot et le pluriel
+function wordInText(hay, word){
+  const w = norm(word); if (!w) return false;
+  let from = 0;
+  while (true){
+    const i = hay.indexOf(w, from);
+    if (i < 0) return false;
+    const before = i === 0 ? "" : hay.charAt(i - 1);
+    const after = hay.charAt(i + w.length);
+    const okBefore = !before || !/[a-z0-9]/.test(before);
+    const okAfter = !after || !/[a-z0-9]/.test(after) || after === "s" || after === "x";
+    if (okBefore && okAfter) return true;
+    from = i + 1;
+  }
+}
+function tastingAromaText(t){
+  return norm([(t.aromas || []).join(", "), t.nose_notes, t.palate_notes, t.comment].filter(Boolean).join(" | "));
+}
+function tastingHasProfile(t){ return t && [t.onctuosite, t.fraicheur, t.tanins].some(v => v !== null && v !== undefined && !isNaN(Number(v))); }
+// Profil du vin : celui de sa meilleure dégustation qui en a un, sinon de la dernière qui en a un, sinon neutre (5/10)
+function wishWineProfile(w){
+  const ts = wineTastings(w).slice().sort((a, b) => overall(b) - overall(a) || String(b.date || "").localeCompare(String(a.date || "")) || (Number(b.id) - Number(a.id)));
+  const t = ts.find(tastingHasProfile);
+  const has = !!t;
+  const v = (key) => (has && t[key] !== null && t[key] !== undefined && !isNaN(Number(t[key]))) ? Number(t[key]) : 5;
+  return { onctuosite: v("onctuosite"), fraicheur: v("fraicheur"), tanins: v("tanins"), has };
+}
+// Contexte « Selon mes envies » à partir du formulaire de la fenêtre modale
+function wishCtx(){
+  const fam = AROMA_BY_ID[wishAnswers.aromas[0]] || AROMA_FAMILIES[0];
+  const st = WISH_STYLES.find(s => s.id === wishAnswers.style) || WISH_STYLES[WISH_STYLES.length - 1];
+  const pairingTxt = norm(wishAnswers.pairing || "");
+  const matchedPairings = pairingTxt ? WISH_PAIRINGS.filter(p => p.words.some(word => wordInText(pairingTxt, word))) : [];
+  return { color: wishAnswers.color || "Tous", families: wishAnswers.aromas.map(id => AROMA_BY_ID[id]).filter(Boolean), style: st, pairingTxt, matchedPairings, fallback: !wishAnswers.aromas.length ? fam : null };
+}
+// Score d'un vin (déjà noté) pour les envies : 0..100 + raisons + détail par critère
+function scoreWineForWish(w, ctx){
+  const ts = wineTastings(w);
+  if (!ts.length) return null;
+  if (ctx.color !== "Tous" && w.color !== ctx.color) return null;
+  const best = wineBestTasting(w);
+  const noteScore = Math.min(20, Math.max(0, overall(best))) / 20;
+  // 1) Arômes : familles trouvées dans les textes de dégustation
+  const texts = ts.map(tastingAromaText).join(" | ");
+  const foundFamilies = [], wantedFamilies = ctx.families.slice();
+  let aromaScore = 0, aromaDetail = "";
+  if (wantedFamilies.length){
+    wantedFamilies.forEach(f => { if (f.words.some(word => wordInText(texts, word))) foundFamilies.push(f); });
+    aromaScore = foundFamilies.length / wantedFamilies.length;
+    aromaDetail = foundFamilies.length
+      ? "Arômes trouvés : " + foundFamilies.map(f => f.ico + " " + f.label).join(", ") + (foundFamilies.length < wantedFamilies.length ? " (manque : " + wantedFamilies.filter(f => foundFamilies.indexOf(f) < 0).map(f => f.label).join(", ") + ")" : "")
+      : "Aucun des arômes souhaités n’est ressorti dans vos fiches de dégustation";
+  } else {
+    // Aucune famille cochée : on valorise les vins dont la fiche décrit des arômes
+    aromaScore = (best.aromas && best.aromas.length) || norm(best.nose_notes || "").trim() ? 0.6 : 0.35;
+    aromaDetail = "Aucun arôme précis demandé — les fiches qui décrivent les arômes sont favorisées";
+  }
+  // 2) Style : proximité du profil du vin avec le profil cible (écart moyen ramené sur 10)
+  const prof = wishWineProfile(w);
+  let styleScore, styleDetail = "";
+  if (ctx.style.target){
+    const keys = ["fraicheur", "onctuosite"].concat(w.color === "Rouge" ? ["tanins"] : []);
+    let sum = 0;
+    keys.forEach(k => { sum += Math.abs(prof[k] - ctx.style.target[k]); });
+    styleScore = Math.max(0, 1 - (sum / keys.length) / 10);
+    if (!prof.has) styleDetail = "Profil non renseigné dans les fiches — estimé neutre (5/10)";
+    else styleDetail = "Profil : " + keys.map(k => (k === "fraicheur" ? "fraîcheur " : k === "onctuosite" ? "onctuosité " : "tanins ") + prof[k].toFixed(1)).join(", ");
+  } else {
+    styleScore = 0.5;
+    styleDetail = "Style libre";
+  }
+  // 3) Accord mets & vins : mots reconnus dans l'accord ou le texte des fiches, ou couleur conseillée
+  let accordScore = 0.5, accordDetail = "Aucun accord précisé — neutre";
+  if (ctx.pairingTxt){
+    if (ctx.matchedPairings.length){
+      const p = ctx.matchedPairings[0];
+      const bestTxt = norm([best.pairing, best.comment, best.palate_notes, best.nose_notes].filter(Boolean).join(" | "));
+      const allTxt = norm(ts.map(t => [t.pairing, t.comment, t.palate_notes].filter(Boolean).join(" ")).join(" | "));
+      const inPairing = p.words.some(word => wordInText(bestTxt, word)) || (best.pairing && wordInText(norm(ctx.pairingTxt), norm(best.pairing)) && norm(best.pairing).length > 4);
+      const inAll = p.words.some(word => wordInText(allTxt, word));
+      const colorOk = p.colors.indexOf(w.color) >= 0;
+      accordScore = (inPairing ? 1 : inAll ? 0.7 : 0.2) * 0.5 + (colorOk ? 1 : 0.25) * 0.5;
+      accordDetail = "Accord « " + p.label + " » : " + (inPairing ? "cité dans votre fiche" : inAll ? "évoqué dans une fiche" : "pas cité dans vos fiches") + (colorOk ? " • " + w.color + " conseillé" : " • " + w.color + " peu adapté");
+    } else {
+      // Texte libre non reconnu : on compare les mots saisis (3 lettres et +) aux accords / commentaires des fiches
+      const words = norm(ctx.pairingTxt).split(/[^a-z0-9]+/).filter(x => x.length >= 3);
+      const allTxt = norm(ts.map(t => [t.pairing, t.comment, t.palate_notes, t.nose_notes].filter(Boolean).join(" ")).join(" | "));
+      const hits = words.filter(x => wordInText(allTxt, x));
+      accordScore = words.length ? 0.25 + 0.75 * hits.length / words.length : 0.5;
+      accordDetail = hits.length ? "Vos fiches mentionnent : " + hits.join(", ") : "Aucune mention de « " + wishAnswers.pairing.trim() + " » dans vos fiches";
+    }
+  }
+  // Raisons lisibles (max 3) pour la carte du résultat
+  const reasons = [];
+  if (ctx.families.length && foundFamilies.length) reasons.push("Arômes : " + foundFamilies.map(f => f.label).join(", "));
+  if (ctx.style.target && prof.has && styleScore >= 0.66) reasons.push("Style " + ctx.style.label.toLowerCase() + " : " + styleDetail);
+  if (ctx.pairingTxt && ctx.matchedPairings.length && accordScore >= 0.5) reasons.push("Accord : " + accordDetail);
+  if (noteScore >= 0.8) reasons.push("Très bien noté : " + fmtScore(overall(best)) + "/20");
+  return {
+    wine: w, best, profile: prof,
+    noteScore, aromaScore, styleScore, accordScore,
+    total: WISH_WEIGHTS.aromes * aromaScore + WISH_WEIGHTS.style * styleScore + WISH_WEIGHTS.accord * accordScore + WISH_WEIGHTS.note * noteScore,
+    foundFamilies, wantedFamilies, colors: ctx.color, bestPairing: best.pairing || "", reasons,
+    details: {
+      aromes: aromaDetail,
+      style: styleDetail,
+      accord: accordDetail,
+      note: "Meilleure note : " + fmtScore(overall(best)) + "/20" + (wineTastings(w).length > 1 ? " (" + plural(wineTastings(w).length, "dégustation") + ")" : ""),
+    },
+  };
+}
+function computeWishResults(){
+  const ctx = wishCtx();
+  const list = (state.wines || []).filter(w => wineTastings(w).length > 0).map(w => scoreWineForWish(w, ctx)).filter(Boolean);
+  list.sort((a, b) => b.total - a.total || overall(b.best) - overall(a.best) || String(a.wine.name).localeCompare(String(b.wine.name), "fr"));
+  return { ctx, list };
+}
+function wishWineCount(ctx){ return (state.wines || []).filter(w => wineTastings(w).length > 0 && (ctx.color === "Tous" || w.color === ctx.color)).length; }
+function wishPct(x){ return Math.round(Math.min(100, Math.max(0, x))); }
+function wishCriterionBar(label, score, detail, cls){
+  const pct = wishPct(score * 100);
+  return '<div class="wr-crit"><div class="wr-crit-head"><span>' + label + '</span><b>' + pct + ' %</b></div><div class="wr-crit-bar"><span class="wr-crit-fill ' + cls + '" style="width:' + pct + '%"></span></div><span class="wr-crit-detail">' + esc(detail) + '</span></div>';
+}
+function renderWishModal(){
+  const body = $("#wishBody"); if (!body) return;
+  const totalSteps = 4;
+  if (wishStep < totalSteps){
+    // ----- Questionnaire -----
+    let qHtml = "", opts = "", canNext = true, nextLabel = "Voir le résultat →";
+    if (wishStep === 0){
+      qHtml = '<span class="wish-q-kicker">Étape 1 sur 4</span><h4 class="wish-q">Quelle couleur de vin ?</h4>';
+      const colors = [["Tous", "Peu importe", "✨", "Toutes les couleurs"], ["Rouge", "Rouge", "🍷", "Puissant ou fruité"], ["Blanc", "Blanc", "🥂", "Vif ou gras"], ["Rosé", "Rosé", "🌸", "Frais et léger"], ["Pétillant", "Pétillant", "🍾", "Bulles et fête"]];
+      opts = colors.map(c => '<button type="button" class="wish-opt' + (wishAnswers.color === c[0] ? " active" : "") + '" data-wish-set="color" data-value="' + c[0] + '"><span class="wo-ico">' + c[2] + '</span><b>' + c[1] + '</b><span class="wo-sub">' + c[3] + '</span></button>').join("");
+    } else if (wishStep === 1){
+      qHtml = '<span class="wish-q-kicker">Étape 2 sur 4</span><h4 class="wish-q">Quels arômes vous font envie ? <small>plusieurs choix possibles</small></h4>';
+      opts = AROMA_FAMILIES.map(f => '<button type="button" class="wish-opt wish-opt-chip' + (wishAnswers.aromas.indexOf(f.id) >= 0 ? " active" : "") + '" data-wish-toggle="' + f.id + '" aria-pressed="' + (wishAnswers.aromas.indexOf(f.id) >= 0 ? "true" : "false") + '"><span class="wo-ico">' + f.ico + '</span><b>' + f.label + '</b></button>').join("");
+    } else if (wishStep === 2){
+      qHtml = '<span class="wish-q-kicker">Étape 3 sur 4</span><h4 class="wish-q">Quel style de vin recherchez-vous ?</h4>';
+      opts = WISH_STYLES.map(s => '<button type="button" class="wish-opt' + (wishAnswers.style === s.id ? " active" : "") + '" data-wish-set="style" data-value="' + s.id + '"><span class="wo-ico">' + s.ico + '</span><b>' + s.label + '</b><span class="wo-sub">' + s.sub + '</span></button>').join("");
+    } else {
+      qHtml = '<span class="wish-q-kicker">Étape 4 sur 4</span><h4 class="wish-q">Avec quoi allez-vous le boire ? <small>facultatif</small></h4>';
+      opts = '<div class="wish-pairing-input"><span class="search-icon">🍽️</span><input id="wishPairing" type="text" placeholder="Ex. viande rouge, poisson grillé, fromages, apéritif…" value="' + esc(wishAnswers.pairing) + '" autocomplete="off" maxlength="80"></div>'
+        + '<div class="wish-quick-pair">' + WISH_PAIRINGS.map(p => '<button type="button" class="chip-toggle" data-wish-pairing="' + p.id + '">' + p.ico + ' ' + p.label + '</button>').join("") + '</div>'
+        + '<p class="hint">Vous pouvez écrire librement ou toucher une proposition. Laissez vide si vous ne savez pas.</p>';
+    }
+    const ctxPreview = wishCtx();
+    const avail = wishWineCount(ctxPreview);
+    const rec = [];
+    if (wishStep === 0) rec.push("<b>Rappel :</b> seuls les vins que vous avez déjà dégustés et notés peuvent être conseillés — c’est ce qui permet de savoir s’ils correspondent à vos envies.");
+    if (wishStep >= 1) rec.push("Couleur : <b>" + (wishAnswers.color === "Tous" ? "peu importe" : wishAnswers.color) + "</b>");
+    if (wishStep >= 2) rec.push("Arômes : <b>" + (wishAnswers.aromas.length ? wishAnswers.aromas.map(id => AROMA_BY_ID[id] ? AROMA_BY_ID[id].label : id).join(", ") : "peu importe") + "</b>");
+    if (wishStep >= 3) rec.push("Style : <b>" + (WISH_STYLES.find(s => s.id === wishAnswers.style) || {}).label + "</b>");
+    let foot = '';
+    if (wishStep > 0) foot += '<button type="button" class="btn btn-ghost" data-wish-nav="back">← Retour</button>';
+    foot += '<span class="wish-count">' + (avail ? plural(avail, "vin") + " déjà noté" + (avail > 1 ? "s" : "") + " à comparer" : "Aucun vin déjà noté pour ces critères") + '</span>';
+    if (wishStep < 3){
+      foot += '<button type="button" class="btn btn-primary" data-wish-nav="next">Suivant →</button>';
+    } else {
+      foot += '<button type="button" class="btn btn-gold" data-wish-nav="go">' + nextLabel + '</button>';
+    }
+    body.innerHTML = qHtml
+      + '<div class="wish-opts' + (wishStep === 1 ? " wish-opts-chips" : "") + '">' + opts + '</div>'
+      + '<div class="wish-recap">' + rec.map(r => '<span>' + r + '</span>').join("") + '</div>'
+      + '<div class="wish-foot">' + foot + '</div>';
+    bindWishStep();
+    return;
+  }
+  // ----- Résultats -----
+  const res = wishResults || computeWishResults();
+  wishResults = res;
+  const { ctx, list } = res;
+  const recap = [];
+  recap.push("🎨 " + (ctx.color === "Tous" ? "Toutes couleurs" : ctx.color));
+  recap.push("🌸 " + (ctx.families.length ? ctx.families.map(f => f.label).join(", ") : "Arômes : peu importe"));
+  recap.push("✨ " + ctx.style.label);
+  if (ctx.pairingTxt) recap.push("🍽️ " + wishAnswers.pairing.trim());
+  if (!list.length){
+    const anyRated = (state.wines || []).some(w => wineTastings(w).length > 0);
+    body.innerHTML = '<div class="wish-recap">' + recap.map(r => '<span>' + esc(r) + '</span>').join("") + '</div>'
+      + '<div class="wish-empty"><span class="wish-empty-ico">' + (anyRated ? "🔍" : "📖") + '</span><b>' + (anyRated ? "Aucun vin déjà noté ne correspond à ces critères." : "Aucun vin noté pour l’instant.") + '</b>'
+      + '<p class="hint">' + (anyRated ? "Essayez une autre couleur, ou retirez une envie pour élargir la recherche." : "« Selon mes envies » s’appuie sur vos fiches de dégustation : notez d’abord quelques vins dans l’onglet Déguster, puis revenez.") + '</p>'
+      + '<div class="actions-row"><button type="button" class="btn btn-ghost" data-wish-nav="back">← Modifier mes envies</button><button type="button" class="btn btn-primary" data-goto="tasting" data-wish-goto="tasting">👃 Aller noter un vin</button></div></div>';
+    bindWishStep();
+    return;
+  }
+  const top = list[0];
+  const minShow = 25;
+  const rest = wishShowAll ? list.slice(1) : list.slice(1).filter(r => r.total >= minShow);
+  const hiddenCount = list.length - 1 - rest.length;
+  const ring = Math.round(top.total * 10) / 10;
+  const pct = wishPct(top.total);
+  const w = top.wine;
+  let html = '<div class="wish-recap">' + recap.map(r => '<span>' + esc(r) + '</span>').join("") + '</div>';
+  html += '<div class="wish-best">'
+    + '<div class="wish-best-head"><span class="wish-best-kicker">🥇 Notre meilleure proposition</span><span class="wish-best-pct" title="Correspondance globale">' + pct + ' %<small>de correspondance</small></span></div>'
+    + '<div class="wish-best-main">' + bottleSVG(w, 92)
+    + '<div class="wish-best-info"><b class="wish-best-name">' + esc(w.name) + ' ' + esc(String(w.vintage || "")) + '</b>'
+    + '<span class="wish-best-sub">' + esc([w.color, w.region, w.producer].filter(Boolean).join(" · ")) + '</span>'
+    + '<span class="wish-best-note">⭐ ' + fmtScore(overall(top.best)) + '/20 à votre dernière meilleure dégustation' + (top.best.date ? ' (' + esc(top.best.date) + ')' : "") + '</span>'
+    + '<div class="wish-reasons">' + top.reasons.map(r => '<span>✓ ' + esc(r) + '</span>').join("") + '</div></div></div>'
+    + '<div class="wish-crits">'
+    + wishCriterionBar("🌸 Arômes", top.aromaScore, top.details.aromes, "c-aromes")
+    + wishCriterionBar("✨ Style", top.styleScore, top.details.style, "c-style")
+    + wishCriterionBar("🍽️ Accord", top.accordScore, top.details.accord, "c-accord")
+    + wishCriterionBar("⭐ Note", top.noteScore, top.details.note, "c-note")
+    + '</div>'
+    + '<div class="wish-best-actions"><button type="button" class="btn btn-primary" data-wish-view="' + w.id + '">📖 Voir la fiche</button>'
+    + (w.quantity > 0 ? '<button type="button" class="btn btn-locate" data-situate="' + w.id + '">📍 Situer</button><button type="button" class="btn btn-ghost" data-taste="' + w.id + '">👃 Noter</button>' : '<span class="muted">Hors stock — à racheter pour le déguster à nouveau</span>')
+    + '</div></div>';
+  if (rest.length){
+    html += '<h4 class="wish-others-title">Les autres correspondances</h4><div class="wish-others">' + rest.map(r => {
+      const rw = r.wine, rp = wishPct(r.total);
+      return '<div class="wish-other"><span class="wish-other-dot ' + colorClass(rw.color) + '">' + esc((rw.name || "?").trim().charAt(0).toUpperCase()) + '</span>'
+        + '<span class="wish-other-main"><b>' + esc(rw.name) + ' ' + esc(String(rw.vintage || "")) + '</b><span class="muted">' + esc([rw.color, rw.region, "meilleure note " + fmtScore(overall(r.best)) + "/20"].filter(Boolean).join(" · ")) + '</span>'
+        + '<span class="wr-crit-detail">' + esc(r.reasons[0] || "Correspondance partielle à vos envies") + '</span></span>'
+        + '<span class="wish-other-pct">' + rp + ' %</span>'
+        + '<span class="wish-other-actions"><button type="button" class="btn btn-ghost btn-sm" data-wish-view="' + rw.id + '">📖 Fiche</button>' + (rw.quantity > 0 ? '<button type="button" class="btn btn-ghost btn-sm" data-situate="' + rw.id + '">📍</button>' : '') + '</span></div>';
+    }).join("") + '</div>';
+    if (hiddenCount > 0){
+      html += '<button type="button" class="btn btn-ghost btn-sm wish-show-all" data-wish-nav="all">Afficher les ' + hiddenCount + ' autre' + (hiddenCount > 1 ? 's' : '') + ' vin' + (hiddenCount > 1 ? 's' : '') + ' noté' + (hiddenCount > 1 ? 's' : '') + ' (correspondance faible)</button>';
+    }
+  } else if (!wishShowAll && list.length > 1){
+    html += '<p class="hint wish-none-other">Les autres vins notés correspondent à moins de ' + minShow + ' % : ils ne sont pas affichés.</p>';
+  }
+  html += '<div class="wish-foot"><button type="button" class="btn btn-ghost" data-wish-nav="back">← Modifier mes envies</button><button type="button" class="btn btn-ghost" data-wish-nav="restart">↺ Recommencer</button></div>';
+  body.innerHTML = html;
+  bindWishStep();
+  // le pourcentage du meilleur vin est aussi lisible dans le titre (accessibilité)
+  const b = body.querySelector(".wish-best-pct"); if (b) b.setAttribute("aria-label", "Correspondance " + pct + " pour cent");
+}
+function bindWishStep(){
+  const body = $("#wishBody"); if (!body) return;
+  $$("#wishBody [data-wish-set]").forEach(b => b.onclick = ()=>{ wishAnswers[b.dataset.wishSet] = b.dataset.value; wishShowAll = false; wishResults = null; renderWishModal(); });
+  $$("#wishBody [data-wish-toggle]").forEach(b => b.onclick = ()=>{
+    const id = b.dataset.wishToggle, i = wishAnswers.aromas.indexOf(id);
+    if (i >= 0) wishAnswers.aromas.splice(i, 1); else wishAnswers.aromas.push(id);
+    wishShowAll = false; wishResults = null; renderWishModal();
+  });
+  $$("#wishBody [data-wish-pairing]").forEach(b => b.onclick = ()=>{
+    const p = PAIRING_BY_ID[b.dataset.wishPairing]; if (!p) return;
+    const inp = $("#wishPairing");
+    wishAnswers.pairing = inp ? (inp.value || "").trim() : "";
+    if (!wishAnswers.pairing) wishAnswers.pairing = p.label;
+    else if (!norm(wishAnswers.pairing).includes(norm(p.label))) wishAnswers.pairing = wishAnswers.pairing + ", " + p.label.toLowerCase();
+    wishResults = null;
+    renderWishModal();
+    const again = $("#wishPairing"); if (again){ try{ again.focus(); const v = again.value; again.value = ""; again.value = v; }catch(e){} }
+  });
+  const pin = $("#wishPairing");
+  if (pin){
+    pin.addEventListener("input", ()=>{ wishAnswers.pairing = pin.value; wishResults = null; });
+    pin.addEventListener("keydown", (e)=>{ if (e.key === "Enter"){ e.preventDefault(); wishAnswers.pairing = pin.value; wishStep = 4; wishResults = computeWishResults(); wishShowAll = false; renderWishModal(); } });
+  }
+  $$("#wishBody [data-wish-nav]").forEach(b => b.onclick = ()=>{
+    const act = b.dataset.wishNav;
+    if (act === "back"){ if (wishStep > 0){ wishStep--; if (wishStep < 4) wishResults = null; renderWishModal(); } }
+    else if (act === "next"){ wishStep = Math.min(4, wishStep + 1); wishResults = null; renderWishModal(); }
+    else if (act === "go"){ const pinEl = $("#wishPairing"); if (pinEl) wishAnswers.pairing = pinEl.value; wishStep = 4; wishResults = computeWishResults(); wishShowAll = false; renderWishModal(); }
+    else if (act === "restart"){ wishStep = 0; wishAnswers = { color: "Tous", aromas: [], style: "Peu importe", pairing: "" }; wishResults = null; wishShowAll = false; renderWishModal(); }
+    else if (act === "all"){ wishShowAll = true; renderWishModal(); }
+  });
+  $$("#wishBody [data-wish-goto]").forEach(b => b.onclick = ()=>{ closeWishModal(); setTab(b.dataset.wishGoto); });
+  $$("#wishBody [data-wish-view]").forEach(b => b.onclick = ()=> openWishWine(Number(b.dataset.wishView)));
+  // boutons data-situate / data-taste éventuels dans la fenêtre (déjà liés par bindStockActions au rendu complet)
+  $$("#wishBody [data-situate]").forEach(b => b.onclick = ()=>{ closeWishModal(); locateWine(Number(b.dataset.situate)); });
+  $$("#wishBody [data-taste]").forEach(b => b.onclick = ()=>{ closeWishModal(); openTastingForWine(Number(b.dataset.taste)); setTab("tasting"); });
+}
+// « Voir la fiche » : ouvre l'onglet Déguster sur le groupe du vin, déplié et amené à l'écran
+function openWishWine(id){
+  const w = state.wines.find(x => x.id === Number(id)); if (!w) return;
+  closeWishModal();
+  tastingSearchTerm = "";
+  const tsi = $("#tastingSearch"); if (tsi) tsi.value = "";
+  const k = "w:" + w.id;
+  openTastingGroups.add(k);
+  tastingInitDone = true;
+  setTab("tasting");
+  renderTastingHistory();
+  const el = document.querySelector('#tastingHistory [data-toggle-group="' + k.replace(/"/g, '\\"') + '"]');
+  if (el && el.scrollIntoView){ try{ el.scrollIntoView({ block: "center", behavior: "smooth" }); }catch(e){} }
+  toast("Fiche de « " + w.name + " »");
+}
+function openWishModal(){
+  const md = $("#wishModal"); if (!md) return;
+  wishStep = 0; wishResults = null; wishShowAll = false;
+  // garde les réponses précédentes (pratique pour ajuster), mais repart de l'étape 1
+  if (!wishAnswers || !wishAnswers.color) wishAnswers = { color: "Tous", aromas: [], style: "Peu importe", pairing: "" };
+  md.hidden = false;
+  document.body.classList.add("no-scroll");
+  renderWishModal();
+}
+function closeWishModal(){
+  const md = $("#wishModal"); if (!md) return;
+  md.hidden = true;
+  const pk = $("#tastePicker"), lb = $("#photoLightbox");
+  if ((!pk || pk.hidden) && (!lb || lb.hidden)) document.body.classList.remove("no-scroll");
+}
+
+// ================= Thèmes visuels =================
+const THEMES = [
+  { id: "bordeaux", name: "Bordeaux classique", sub: "Le rouge profond d’origine, chic et chaleureux", accent: "#5c1226", accent2: "#b08d45", bg: "#f8f3ea" },
+  { id: "ivoire", name: "Or & Ivoire", sub: "Clair et lumineux, rehaussé d’or", accent: "#8a6a2a", accent2: "#c9a55a", bg: "#fbf8f1" },
+  { id: "provence", name: "Rosé & Olivier", sub: "Doux, frais, esprit Méditerranée", accent: "#9d4a5e", accent2: "#6f8a4e", bg: "#fbf5f2" },
+  { id: "emeraude", name: "Forêt & Cuivre", sub: "Vert profond et reflets cuivrés", accent: "#1f4a3a", accent2: "#c0803f", bg: "#f3f5ef" },
+  { id: "nuit", name: "Nuit & Champagne", sub: "Thème sombre, élégant en soirée", accent: "#c9a55a", accent2: "#e6c987", bg: "#15121a", dark: true },
+];
+function currentThemeId(){
+  const t = document.documentElement.getAttribute("data-theme");
+  return THEMES.some(x => x.id === t) ? t : "bordeaux";
+}
+function applyTheme(id, silent){
+  if (!THEMES.some(x => x.id === id)) id = "bordeaux";
+  if (id === "bordeaux") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", id);
+  try{ localStorage.setItem("wm-theme", id); }catch(e){}
+  renderThemeGrid();
+  if (!silent){ const th = THEMES.find(x => x.id === id); toast("Thème « " + th.name + " » appliqué 🎨"); }
+}
+function renderThemeGrid(){
+  const grid = $("#themeGrid"); if (!grid) return;
+  const cur = currentThemeId();
+  const th = THEMES.find(x => x.id === cur) || THEMES[0];
+  const label = $("#themeCurrent"); if (label) label.textContent = "Actuel : " + th.name;
+  grid.innerHTML = THEMES.map(t =>
+    '<button type="button" role="radio" aria-checked="' + (t.id === cur ? "true" : "false") + '" class="theme-card' + (t.id === cur ? " active" : "") + '" data-theme-id="' + t.id + '" style="--sw-accent:' + t.accent + ';--sw-accent2:' + t.accent2 + ';--sw-bg:' + t.bg + '">'
+    + '<span class="theme-preview"><span class="tp-side"></span><span class="tp-body"><span class="tp-line tp-line-1"></span><span class="tp-line tp-line-2"></span><span class="tp-pill tp-pill-1"></span><span class="tp-pill tp-pill-2"></span></span></span>'
+    + '<span class="theme-info"><b>' + esc(t.name) + (t.dark ? ' <span class="theme-dark-tag">sombre</span>' : "") + '</b><span>' + esc(t.sub) + '</span></span>'
+    + '<span class="theme-check" aria-hidden="true">✓</span></button>').join("");
+  $$("#themeGrid .theme-card").forEach(b => b.onclick = ()=> applyTheme(b.dataset.themeId));
+}
+
+// ================= Mises à jour =================
+const UPDATE_REPO = "TSENayrode/wine-manager";
+function setUpdateStatus(html, cls){
+  const el = $("#updateStatus"); if (!el) return;
+  el.innerHTML = html || "";
+  el.className = "update-status" + (cls ? " " + cls : "");
+}
+function updateBadges(show){
+  const nb = $("#navUpdateBadge"); if (nb) nb.hidden = !show;
+  const sub = $("#sideUpdateBtn"); if (sub) sub.hidden = !show;
+  const badge = $("#updateBadge"); if (badge) badge.hidden = !show;
+  const btn = $("#updateInstallBtn"); if (btn) btn.hidden = !(show && pendingUpdate);
+}
+function compareVersions(a, b){
+  const pa = String(a || "0").replace(/^v/i, "").split(/[.\-+]/).map(x => parseInt(x, 10) || 0);
+  const pb = String(b || "0").replace(/^v/i, "").split(/[.\-+]/).map(x => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++){ const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  return 0;
+}
+async function loadVersion(){
+  try{
+    const v = await api("/api/version");
+    if (v && v.version){
+      appVersion = v.version;
+      const cur = $("#updateCurrent"); if (cur) cur.textContent = "v" + appVersion;
+      const side = $("#sideVersion"); if (side) side.textContent = "v" + appVersion.split(".").slice(0, 2).join(".");
+      const about = $("#aboutVersion"); if (about) about.textContent = "v" + appVersion;
+    }
+  }catch(e){}
+}
+async function checkForUpdates(manual, silent){
+  if (!manual && !appVersion){ try{ const v = await api("/api/version"); if (v && v.version) appVersion = v.version; }catch(e){} }
+  const btn = $("#updateCheckBtn");
+  const latestEl = $("#updateLatest");
+  if (manual){ if (btn){ btn.disabled = true; btn.textContent = "Vérification…"; } setUpdateStatus("Recherche de la dernière version sur GitHub…", "pending"); }
+  try{
+    const res = await fetch("https://api.github.com/repos/" + UPDATE_REPO + "/releases/latest", { headers: { "Accept": "application/vnd.github+json" }, cache: "no-store" });
+    if (!res.ok) throw new Error("GitHub a répondu " + res.status);
+    const rel = await res.json();
+    const tag = String(rel.tag_name || rel.name || "").trim();
+    if (!/^[A-Za-z0-9._-]+$/.test(tag)) throw new Error("Version publiée illisible");
+    const asset = (rel.assets || []).find(a => a.name === "WineManager.exe");
+    const cmp = appVersion ? compareVersions(tag, appVersion) : 0;
+    pendingUpdate = { tag, url: asset ? asset.browser_download_url : "", size: asset ? asset.size : 0, notes: rel.html_url || "", date: rel.published_at || "" };
+    updateInfo.latest = tag; updateInfo.checkedAt = Date.now();
+    if (latestEl) latestEl.textContent = tag + (asset ? " (" + (asset.size / 1048576).toFixed(1).replace(".", ",") + " Mo)" : "");
+    if (!appVersion){ setUpdateStatus("Impossible de connaître la version installée.", "err"); updateBadges(false); return; }
+    if (cmp > 0 && asset){
+      updateInfo.status = "available";
+      updateBadges(true);
+      setUpdateStatus("🎉 La version <b>" + esc(tag) + "</b> est disponible (vous avez la " + esc(appVersion) + "). Cliquez « Installer la mise à jour » : Wine Manager télécharge la nouvelle version, redémarre et vos données restent intactes.", "ok");
+    } else {
+      updateInfo.status = "uptodate";
+      pendingUpdate = null;
+      updateBadges(false);
+      setUpdateStatus("✅ Wine Manager est à jour (version " + esc(appVersion) + "). Dernière vérification : " + new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + ".", "ok");
+    }
+  }catch(err){
+    if (manual || !silent){
+      updateInfo.status = "error";
+      setUpdateStatus("⚠️ Vérification impossible (" + esc(err.message || "pas de connexion") + "). Vérifiez votre connexion Internet, puis réessayez. Vous pouvez aussi télécharger la dernière version sur github.com/" + UPDATE_REPO + "/releases.", "err");
+    }
+  }finally{
+    if (btn){ btn.disabled = false; btn.textContent = "🔄 Vérifier les mises à jour"; }
+  }
+}
+async function installUpdate(){
+  const u = pendingUpdate;
+  if (!u || !u.tag || updateInfo.status !== "available"){ toast("Aucune mise à jour à installer", true); return; }
+  const btn = $("#updateInstallBtn"), chk = $("#updateCheckBtn");
+  const prog = $("#updateProgress"), bar = $("#upBarFill"), ptxt = $("#updateProgressTxt");
+  if (btn){ btn.disabled = true; btn.textContent = "Installation en cours…"; }
+  if (chk) chk.disabled = true;
+  if (prog) prog.hidden = false;
+  const setProg = (msg, pct) => { if (ptxt) ptxt.textContent = msg; if (bar) bar.style.width = (pct == null ? "45%" : pct + "%"); if (bar) bar.classList.toggle("indeterminate", pct == null); };
+  setProg("Téléchargement de la version " + u.tag + "… (environ " + (u.size ? (u.size / 1048576).toFixed(1).replace(".", ",") + " Mo" : "quelques Mo") + ")", null);
+  setUpdateStatus("Installation en cours : ne fermez pas Wine Manager.", "pending");
+  let res;
+  try{
+    res = await post("/api/update/install", { tag: u.tag });
+  }catch(err){
+    if (prog) prog.hidden = true;
+    if (btn){ btn.disabled = false; btn.textContent = "⬆️ Installer la mise à jour"; }
+    if (chk) chk.disabled = false;
+    setUpdateStatus("⚠️ Installation impossible : " + esc(err.message || "erreur inconnue") + ". Votre version actuelle reste utilisable ; vous pouvez réessayer ou télécharger la nouvelle version sur GitHub.", "err");
+    updateInfo.status = "available";
+    return;
+  }
+  if (!res || res.restarting){
+    setProg("Téléchargement terminé ✓ — redémarrage de Wine Manager…", 100);
+    setUpdateStatus("🔄 Wine Manager redémarre avec la version " + esc(u.tag) + "…", "pending");
+    // Le serveur s'arrête puis le programme est remplacé et relancé : on attend que l'API réponde à nouveau (ou change de version)
+    const t0 = Date.now();
+    const poll = async ()=>{
+      await new Promise(r => setTimeout(r, 900));
+      try{
+        const v = await api("/api/version");
+        if (v && v.version && compareVersions(v.version, u.tag) >= 0){ location.reload(); return; }
+      }catch(e){ /* serveur momentanément arrêté : normal pendant le remplacement */ }
+      if (Date.now() - t0 > 45000){
+        setProg("Le redémarrage prend plus de temps que prévu. Rechargez la page dans quelques secondes (F5).", 100);
+        setUpdateStatus("Si rien ne se passe, relancez Wine Manager à la main : votre nouvelle version est probablement déjà installée (en cas de doute, un journal est écrit dans wine-manager-update.log à côté du programme).", "err");
+        if (btn){ btn.disabled = false; btn.textContent = "⬆️ Réessayer"; }
+        if (chk) chk.disabled = false;
+        return;
+      }
+      poll();
+    };
+    poll();
+  }
+}
+function openSettingsUpdates(){
+  if (currentTab !== "settings") setTab("settings");
+  const card = $("#updateCard");
+  if (card && card.scrollIntoView){ try{ card.scrollIntoView({ block: "center", behavior: "smooth" }); }catch(e){} }
+  if (updateInfo.status === "idle" || updateInfo.status === "error") checkForUpdates(true, false);
+}
+function renderSettings(){
+  renderThemeGrid();
+  const cur = $("#updateCurrent"); if (cur && appVersion) cur.textContent = "v" + appVersion;
+  const side = $("#sideVersion"); if (side && appVersion) side.textContent = "v" + appVersion.split(".").slice(0, 2).join(".");
+  const about = $("#aboutVersion"); if (about && appVersion) about.textContent = "v" + appVersion;
+  updateBadges(updateInfo.status === "available" && !!pendingUpdate);
+}
 function activeTastingWine(){
   return state.wines.find(w => w.id === activeTastingWineId) || null;
 }
@@ -868,6 +1630,7 @@ function renderTopView(){
     const rh = document.createElement("span"); rh.className = "resize-handle " + (vert ? "vertical" : "horizontal"); rh.title = "Glisser pour allonger le mur"; el.appendChild(rh);
     el.addEventListener("pointerdown", (ev)=>{
       if (ev.target.classList.contains("resize-handle")) return;
+      if (locateWineId !== null) clearLocate(false);
       selectedWallId = w.id; selectedShelfId = null; activeWall = w.id;
       renderPlan(); beginTopDrag(ev, "wall", w.id);
     });
@@ -878,7 +1641,7 @@ function renderTopView(){
   (state.plan.shelves||[]).forEach(sh=>{
     const vert = shelfAxis(sh) === "vertical";
     const el = document.createElement("div");
-    el.className = "shelf-el " + (vert ? "vertical" : "horizontal") + (sh.id === selectedShelfId ? " selected" : "") + (sh.wall_id ? "" : " island");
+    el.className = "shelf-el " + (vert ? "vertical" : "horizontal") + (sh.id === selectedShelfId ? " selected" : "") + (sh.wall_id ? "" : " island") + (locateWineId !== null && sh.id === locateShelfId ? " located" : "");
     el.dataset.shelfId = sh.id;
     el.style.left = sh.x + "%"; el.style.top = sh.y + "%";
     if (vert){ el.style.width = "18px"; el.style.height = sh.length + "%"; }
@@ -896,6 +1659,7 @@ function renderTopView(){
     const rh = document.createElement("span"); rh.className = "resize-handle " + (vert ? "vertical" : "horizontal"); rh.title = vert ? "Glisser pour changer la longueur" : "Glisser pour changer la longueur"; el.appendChild(rh);
     el.addEventListener("pointerdown", (ev)=>{
       if (ev.target.classList.contains("resize-handle")) return;
+      if (locateWineId !== null) clearLocate(false);
       selectedShelfId = sh.id; selectedWallId = null; activeWall = sh.wall_id || "islands";
       renderPlan(); beginTopDrag(ev, "shelf", sh.id);
     });
@@ -1090,13 +1854,13 @@ function renderFrontView(){
     b.className = "wall-tab" + (activeWall === w.id ? " active" : "") + (w.id === selectedWallId ? " selected" : "");
     b.textContent = w.label; b.dataset.wall = w.id;
     b.title = w.builtin ? "Voir ce mur de face" : "Mur ajouté — cliquez pour le voir de face";
-    b.onclick = ()=>{ activeWall = w.id; selectedWallId = w.builtin ? null : w.id; selectedShelfId = null; renderPlan(); };
+    b.onclick = ()=>{ if (locateWineId !== null) clearLocate(false); activeWall = w.id; selectedWallId = w.builtin ? null : w.id; selectedShelfId = null; renderPlan(); };
     tabsEl.appendChild(b);
   });
   const isl = document.createElement("button"); isl.type = "button";
   isl.className = "wall-tab" + (activeWall === "islands" ? " active" : "");
   isl.textContent = "🏝️ Îlots"; isl.dataset.wall = "islands"; isl.title = "Étagères non adossées à un mur";
-  isl.onclick = ()=>{ activeWall = "islands"; selectedWallId = null; selectedShelfId = null; renderPlan(); };
+  isl.onclick = ()=>{ if (locateWineId !== null) clearLocate(false); activeWall = "islands"; selectedWallId = null; selectedShelfId = null; renderPlan(); };
   tabsEl.appendChild(isl);
 
   elev.innerHTML = "";
@@ -1142,8 +1906,9 @@ function renderFrontView(){
 function buildFurniture(sh, island){
   const active = sh.id === selectedShelfId;
   const f = document.createElement("div");
-  f.className = "furniture" + (active ? " selected" : "") + (island ? " island-furniture" : "");
+  f.className = "furniture" + (active ? " selected" : "") + (island ? " island-furniture" : "") + (locateWineId !== null && sh.id === locateShelfId ? " located" : "");
   f.dataset.shelfId = sh.id;
+  const locIdx = (locateWineId !== null && sh.id === locateShelfId) ? (sh.slot_wine_ids || []).indexOf(locateWineId) : -1;
   f.title = sh.label + " — " + sh.tiers + " étage(s) × " + sh.slots + " place(s)";
   const head = document.createElement("button"); head.type = "button"; head.className = "furn-head";
   head.innerHTML = '<span class="furn-name">' + esc(sh.label) + '</span><span class="furn-cap">' + sh.tiers + " ét. × " + sh.slots + '</span>';
@@ -1154,7 +1919,7 @@ function buildFurniture(sh, island){
     for (let c = 0; c < sh.slots; c++){
       const w = slotWine(sh, t, c);
       const cell = document.createElement("button"); cell.type = "button";
-      cell.className = "furn-slot" + (w ? " filled" : "");
+      cell.className = "furn-slot" + (w ? " filled" : "") + (w && (t * sh.slots + c) === locIdx ? " located" : "");
       cell.dataset.shelfId = sh.id; cell.dataset.tier = String(t); cell.dataset.col = String(c);
       cell.title = w ? (w.name + " " + w.vintage + " — cliquer pour retirer") : ("Placer le vin sélectionné : " + shelfLocationLabel(sh, t * sh.slots + c));
       if (w){
@@ -1197,6 +1962,7 @@ function renderPlan(){
   renderFrontView();
   renderShelfEditor();
   renderPlanLegendHomeMini();
+  renderLocateBanner();
   const sum = $("#planSummary");
   if (sum) sum.textContent = (state.plan.shelves||[]).length + " étagère(s) • " + (state.plan.walls||[]).length + " mur(s) ajouté(s) • " + allPlacedWineIds().size + " vin(s) rangé(s)";
 }
@@ -1222,14 +1988,13 @@ function renderPlanLegendHomeMini(){
   const home = $("#homePlan");
   if (home && state.plan){
     home.className = "mini-cave";
-    home.style.cssText = "position:relative;aspect-ratio:1/1;background:linear-gradient(180deg,#fbf6ea,#f3ead6);border:2px solid #8a7a5e;border-radius:14px;overflow:hidden;cursor:pointer;width:100%;max-width:420px";
     home.innerHTML = "";
-    ["north","east","south","west"].forEach(id=>{ const w = document.createElement("div"); w.style.cssText = "position:absolute;background:#8a7a5e;"; if(id==="north") w.style.cssText+="left:0;right:0;top:0;height:6px;"; if(id==="south") w.style.cssText+="left:0;right:0;bottom:0;height:6px;"; if(id==="west") w.style.cssText+="left:0;top:0;bottom:0;width:6px;"; if(id==="east") w.style.cssText+="right:0;top:0;bottom:0;width:6px;"; home.appendChild(w); });
+    ["north","east","south","west"].forEach(id=>{ const w = document.createElement("div"); w.className = "mc-wall " + id; home.appendChild(w); });
     (state.plan.shelves||[]).forEach(sh=>{
       const vert = shelfAxis(sh) === "vertical";
       const bar = document.createElement("div");
+      bar.className = "mc-shelf" + (locateWineId !== null && sh.id === locateShelfId ? " located" : "");
       bar.title = sh.label + " — " + sh.tiers + " étage(s) × " + sh.slots + " place(s)";
-      bar.style.cssText = "position:absolute;border-radius:4px;background:#6b4423;box-shadow:0 1px 3px rgba(0,0,0,.25);";
       bar.style.left = sh.x + "%"; bar.style.top = sh.y + "%";
       if (vert){ bar.style.width = "8px"; bar.style.height = sh.length + "%"; }
       else { bar.style.width = sh.length + "%"; bar.style.height = "8px"; }
@@ -1238,7 +2003,7 @@ function renderPlanLegendHomeMini(){
         if(!wid) return;
         const w = state.wines.find(x=>x.id===wid); if(!w) return;
         const dot = document.createElement("div"); dot.title = w.name + " " + w.vintage;
-        dot.style.cssText = "position:absolute;width:10px;height:10px;border-radius:50%;border:1.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);";
+        dot.className = "mc-dot" + (w.id === locateWineId ? " located" : "");
         dot.style.background = colorHex(w.color);
         const per = sh.slots > 1 ? ((i % sh.slots) / (sh.slots - 1)) : 0.5;
         if (vert){ dot.style.left = "clamp(6px, calc(" + sh.x + "% + 12px), calc(100% - 16px))"; dot.style.top = "clamp(6px, calc(" + sh.y + "% + " + (per*sh.length) + "% - 5px), calc(100% - 16px))"; }
@@ -1246,7 +2011,7 @@ function renderPlanLegendHomeMini(){
         home.appendChild(dot);
       });
     });
-    if (!(state.plan.shelves||[]).length) home.innerHTML = '<p class="hint" style="padding:16px;text-align:center">Cave vide — ouvrez le plan pour dessiner vos étagères.</p>';
+    if (!(state.plan.shelves||[]).length) home.innerHTML = '<p class="hint mc-empty">Cave vide — ouvrez le plan pour dessiner vos étagères.</p>';
     home.onclick = ()=> setTab("plan");
   }
 }
@@ -1432,6 +2197,16 @@ document.addEventListener("DOMContentLoaded", ()=>{
   const si = $("#searchInput"); if (si) si.addEventListener("input", renderStock);
   const cf = $("#colorFilter"); if (cf) cf.addEventListener("change", renderStock);
   const su = $("#sortUrgent"); if (su) su.addEventListener("change", renderStock);
+  // --- Stock : onglets En stock / Hors stock + filtre « Reste à noter » ---
+  $$("#stockTabs .stock-tab").forEach(b => b.onclick = ()=>{
+    const v = b.dataset.stockView;
+    // re-cliquer l'onglet déjà actif retire les filtres rapides (urgents, à noter)
+    if (v === stockView){ stockUnratedOnly = false; stockUrgentOnly = false; }
+    stockView = v;
+    renderStock();
+  });
+  const suc = $("#stockUnratedChip");
+  if (suc) suc.onclick = ()=>{ stockUnratedOnly = !stockUnratedOnly; stockUrgentOnly = false; renderStock(); };
   ["tVisual","tNose","tPalate"].forEach(id=> { const el = $("#"+id); if (el) el.addEventListener("input", updateOverall); });
   $$(".chips").forEach(group=>{
     const target = document.getElementById(group.dataset.target);
@@ -1535,6 +2310,7 @@ document.addEventListener("DOMContentLoaded", ()=>{
       if (e.key !== "Escape") return;
       if (!lb.hidden) closeLightbox();
       const pk = $("#tastePicker"); if (pk && !pk.hidden) closeTastePicker();
+      const wmx = $("#wishModal"); if (wmx && !wmx.hidden) closeWishModal();
     });
   }
   const stb = $("#saveTastingBtn"); if (stb) stb.onclick = async ()=>{
@@ -1599,7 +2375,19 @@ document.addEventListener("DOMContentLoaded", ()=>{
   });
   resetForm();
   bindPlanButtons();
+  // --- Fenêtre « Selon mes envies » ---
+  const wm = $("#wishModal");
+  if (wm){
+    wm.addEventListener("click", (e)=>{ if (e.target === wm) closeWishModal(); });
+    const wc = $("#wishClose"); if (wc) wc.onclick = closeWishModal;
+  }
+  // --- Paramètres : thèmes + mises à jour ---
+  renderThemeGrid();
+  const subBtn = $("#sideUpdateBtn"); if (subBtn) subBtn.onclick = ()=> openSettingsUpdates();
+  const ucb = $("#updateCheckBtn"); if (ucb) ucb.onclick = ()=> checkForUpdates(true, false);
+  const uib = $("#updateInstallBtn"); if (uib) uib.onclick = ()=> installUpdate();
+  loadVersion().then(()=>{ checkForUpdates(false, true); });
   const initialTab = (location.hash || "").replace("#", "");
-  if (["home","stock","tasting","plan","add"].includes(initialTab)) setTab(initialTab);
+  if (["home","stock","tasting","plan","add","settings"].includes(initialTab)) setTab(initialTab);
   loadState();
 });

@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Wine Manager — Votre cave</title>
+<script>try{var _t=localStorage.getItem("wm-theme");if(_t)document.documentElement.setAttribute("data-theme",_t);}catch(e){}</script>
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="apple-touch-icon" href="/favicon.png">
@@ -29,12 +30,14 @@
       <button data-tab="tasting" class="nav-btn"><span class="nav-icon">👃</span> Déguster</button>
       <button data-tab="plan" class="nav-btn"><span class="nav-icon">🗺️</span> Plan de cave</button>
       <button data-tab="add" class="nav-btn"><span class="nav-icon">＋</span> Ajouter un vin</button>
+      <button data-tab="settings" class="nav-btn"><span class="nav-icon">⚙️</span> Paramètres <span class="nav-badge nav-badge-update" id="navUpdateBadge" hidden>MAJ</span></button>
     </nav>
+    <button type="button" class="side-update" id="sideUpdateBtn" hidden>⬆️ Mise à jour disponible</button>
     <div class="side-tip">
       <strong>💡 Astuce</strong>
       <p>Le badge rouge = vins à boire en priorité. Tout est sauvegardé automatiquement.</p>
     </div>
-    <div class="side-foot">Wine Manager v0.2 • HTML/CSS + Rust</div>
+    <div class="side-foot">Wine Manager <span id="sideVersion">v0.3</span> • HTML/CSS + Rust</div>
   </aside>
 
   <main class="main">
@@ -57,27 +60,68 @@
     <!-- HOME -->
     <section id="tab-home" class="tab active">
       <div class="hero">
-        <div>
-          <h2>Bonsoir 🍷</h2>
-          <p>Ce qui est prêt à boire, ce qui attend sagement, et ce qu’il faut ouvrir en priorité.</p>
+        <div class="hero-main">
+          <span class="hero-kicker" id="heroKicker">Votre cave</span>
+          <h2 id="heroTitle">Bonsoir 🍷</h2>
+          <p id="heroSummary">Ce qui est prêt à boire, ce qui attend sagement, et ce qu’il faut ouvrir en priorité.</p>
+          <div class="hero-chips" id="heroChips"></div>
         </div>
         <div class="hero-actions">
-          <button class="btn btn-primary" data-goto="add">＋ Nouveau vin</button>
-          <button class="btn btn-ghost" data-goto="plan">🗺️ Voir ma cave</button>
+          <button class="btn btn-gold" type="button" data-wish-open>🧭 Selon mes envies</button>
+          <button class="btn btn-hero" data-goto="add">＋ Nouveau vin</button>
+          <button class="btn btn-hero-ghost" data-goto="plan">🗺️ Voir ma cave</button>
         </div>
       </div>
 
+      <div id="quickTiles" class="quick-tiles"></div>
+
       <div id="urgentBox"></div>
 
-      <div class="stats-grid" id="statsGrid"></div>
-
-      <div class="card">
+      <div class="card overview-card" id="overviewCard">
         <div class="card-head">
           <h3>🧺 Votre cave en un coup d’œil</h3>
-          <button class="btn btn-sm btn-ghost" data-goto="plan">Plan complet →</button>
+          <button class="btn btn-sm btn-ghost" data-goto="stock">Tout le stock →</button>
         </div>
-        <p class="hint">Cliquez sur une case pour retrouver le vin dans le plan.</p>
-        <div id="homePlan" class="plan-grid-mini"></div>
+        <div class="ov-grid">
+          <div class="ov-block">
+            <h4>🎨 Répartition par couleur</h4>
+            <div class="ov-stack" id="ovColorBar"></div>
+            <div class="ov-legend" id="ovColorLegend"></div>
+          </div>
+          <div class="ov-block">
+            <h4>⏳ Fenêtre de garde</h4>
+            <div class="ov-stack" id="ovWindowBar"></div>
+            <div class="ov-legend" id="ovWindowLegend"></div>
+          </div>
+          <div class="ov-block ov-plan-block">
+            <h4>🗺️ Où sont mes bouteilles ?</h4>
+            <div id="homePlan" class="mini-cave"></div>
+            <p class="hint" id="ovPlanHint"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="home-cols">
+        <div class="card home-col" id="homeReadyCard">
+          <div class="card-head"><h3>✅ Prêts à boire</h3><span class="muted" id="homeReadyCount"></span></div>
+          <p class="hint">Dans leur fenêtre idéale : c’est le bon moment pour les ouvrir.</p>
+          <div id="homeReadyList" class="home-list"></div>
+        </div>
+        <div class="card home-col" id="homeUnratedCard">
+          <div class="card-head"><h3>📝 Reste à noter</h3><span class="muted" id="homeUnratedCount"></span></div>
+          <p class="hint">En stock, mais jamais dégustés : un clic pour ouvrir leur fiche de dégustation.</p>
+          <div id="homeUnratedList" class="home-list"></div>
+          <button class="btn btn-ghost btn-sm home-more" id="homeUnratedAll" type="button" data-go-stock="in" data-go-unrated="1" hidden>Tout voir dans le stock →</button>
+        </div>
+      </div>
+
+      <div class="card wish-card">
+        <div class="wish-card-ico">🧭</div>
+        <div class="wish-card-main">
+          <h3>Selon mes envies</h3>
+          <p class="hint">Dites-nous ce dont vous avez envie : arômes, style, accord… Wine Manager choisit parmi vos vins déjà notés celui qui correspond le mieux, avec un pourcentage de correspondance.</p>
+        </div>
+        <button class="btn btn-gold" type="button" data-wish-open>Quel vin choisir ? →</button>
       </div>
 
       <div class="card">
@@ -88,7 +132,11 @@
 
     <!-- STOCK -->
     <section id="tab-stock" class="tab">
-      <div class="card toolbar">
+      <div class="stock-tabs" id="stockTabs" role="tablist" aria-label="En stock ou hors stock">
+        <button type="button" class="stock-tab active" data-stock-view="in" role="tab" aria-selected="true">🍾 En stock <span id="stockInCount"></span></button>
+        <button type="button" class="stock-tab" data-stock-view="out" role="tab" aria-selected="false">🗄️ Hors stock <span id="stockOutCount"></span></button>
+      </div>
+      <div class="card toolbar" id="stockToolbar">
         <div class="search-row">
           <span class="search-icon">🔎</span>
           <input id="searchInput" type="search" placeholder="Rechercher un vin, une région, un cépage…">
@@ -98,10 +146,11 @@
             <option value="Tous">Toutes</option><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option>
           </select>
         </label>
-        <label class="check"><input type="checkbox" id="sortUrgent" checked> Urgents d’abord</label>
+        <label class="check" id="sortUrgentWrap"><input type="checkbox" id="sortUrgent" checked> Urgents d’abord</label>
+        <button type="button" class="chip-toggle" id="stockUnratedChip" aria-pressed="false" title="Afficher seulement les vins en stock qui n’ont encore jamais été notés">📝 Reste à noter <span id="stockUnratedCount"></span></button>
         <span class="muted" id="stockCount"></span>
       </div>
-      <p class="hint">Tri par urgence : hors fenêtre en premier, puis fin de fenêtre proche, puis garde.</p>
+      <p class="hint" id="stockHint">Tri par urgence : hors fenêtre en premier, puis fin de fenêtre proche, puis garde.</p>
       <div id="stockList" class="wine-list"></div>
     </section>
 
@@ -261,6 +310,7 @@
           <h3>🗺️ Ma cave — vue de dessus & vue de face</h3>
           <span class="muted" id="planSummary"></span>
         </div>
+        <div id="planLocate" class="plan-locate" hidden role="status" aria-live="polite"></div>
 
         <div class="plan-topline">
           <label class="field plan-name-field"><span>Nom de la cave</span><input id="planName" type="text" placeholder="Ex. Ma cave"></label>
@@ -369,7 +419,59 @@
         </div>
       </form>
     </section>
+
+    <!-- PARAMÈTRES : thèmes visuels + mise à jour -->
+    <section id="tab-settings" class="tab">
+      <div class="card">
+        <div class="card-head">
+          <h3>🎨 Thème de l’application</h3>
+          <span class="muted" id="themeCurrent"></span>
+        </div>
+        <p class="hint">Choisissez l’ambiance qui vous plaît : la couleur, les boutons et les fonds changent, la disposition reste simple et identique. Votre choix est mémorisé sur cet ordinateur.</p>
+        <div id="themeGrid" class="theme-grid" role="radiogroup" aria-label="Thèmes visuels"></div>
+      </div>
+
+      <div class="card update-card" id="updateCard">
+        <div class="card-head">
+          <h3>⬆️ Mises à jour</h3>
+          <span class="badge-soft" id="updateBadge" hidden>Nouvelle version disponible</span>
+        </div>
+        <p class="hint">Wine Manager vérifie s’il existe une version plus récente sur GitHub. L’installation télécharge le nouveau programme, remplace l’ancien et redémarre l’application — vos vins, dégustations et photos sont conservés.</p>
+        <div class="update-row">
+          <div class="update-version"><small>Version installée</small><b id="updateCurrent">—</b></div>
+          <div class="update-version"><small>Dernière version publiée</small><b id="updateLatest">—</b></div>
+        </div>
+        <div class="actions-row">
+          <button class="btn btn-ghost" id="updateCheckBtn" type="button">🔄 Vérifier les mises à jour</button>
+          <button class="btn btn-primary" id="updateInstallBtn" type="button" hidden>⬆️ Installer la mise à jour</button>
+        </div>
+        <div id="updateProgress" class="update-progress" hidden>
+          <div class="up-bar"><div class="up-bar-fill" id="upBarFill"></div></div>
+          <p class="hint" id="updateProgressTxt"></p>
+        </div>
+        <p class="update-status" id="updateStatus" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="card about-card">
+        <h3>ℹ️ À propos</h3>
+        <p class="hint">Wine Manager <b id="aboutVersion">—</b> · application locale (HTML/CSS + Rust). Vos données restent sur cet ordinateur, dans le fichier <code>wine_manager_data.json</code> et le dossier <code>photos/</code> placés à côté du programme. Seule la vérification des mises à jour contacte GitHub.</p>
+      </div>
+    </section>
   </main>
+</div>
+
+<!-- Fenêtre « Selon mes envies » -->
+<div id="wishModal" class="wish-modal" hidden role="dialog" aria-modal="true" aria-labelledby="wishTitle">
+  <div class="wish-box">
+    <div class="wish-head">
+      <div>
+        <span class="wish-kicker">🧭 Selon mes envies</span>
+        <h3 id="wishTitle">Quel vin pour ce moment ?</h3>
+      </div>
+      <button type="button" class="tp-close" id="wishClose" aria-label="Fermer">✕</button>
+    </div>
+    <div id="wishBody"></div>
+  </div>
 </div>
 <script src="/app.js"></script>
 </body>

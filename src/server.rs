@@ -9,6 +9,7 @@ const INDEX_HTML: &str = include_str!("../web/index.html");
 const STYLE_CSS: &str = include_str!("../web/style.css");
 const APP_JS: &str = include_str!("../web/app.js");
 const FAVICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn serve() {
     let wines: Vec<Wine> = load().wines;
@@ -34,6 +35,7 @@ pub fn serve() {
             (Method::Get, "/api/tastings") => json_resp(api_tastings()),
             (Method::Get, "/api/plan") => json_resp(api_plan()),
             (Method::Get, "/api/state") => json_resp(api_state()),
+            (Method::Get, "/api/version") => json_resp(api_version()),
             (Method::Post, "/api/wines") => json_resp(api_add_wine(&body)),
             (Method::Post, "/api/wines/update") => json_resp(api_update_wine(&body)),
             (Method::Post, "/api/wines/delete") => json_resp(api_delete(&body)),
@@ -44,6 +46,7 @@ pub fn serve() {
             (Method::Post, "/api/tastings/photo/delete") => json_resp(api_delete_tasting_photo(&body)),
             (Method::Get, p) if p.starts_with("/photos/") => photo_resp(&p["/photos/".len()..]),
             (Method::Post, "/api/plan/update") => json_resp(api_update_plan(&body)),
+            (Method::Post, "/api/update/install") => json_resp(api_update_install(&body)),
             _ => Response::from_string("Not found").with_status_code(404),
         };
         let _ = req.respond(resp);
@@ -293,3 +296,168 @@ fn api_update_plan(body: &str) -> String {
 fn ok(msg: &str) -> String { serde_json::json!({"ok": true, "message": msg}).to_string() }
 fn err(msg: &str) -> String { serde_json::json!({"ok": false, "error": msg}).to_string() }
 fn ok_data(w: &Wine) -> String { serde_json::json!({"ok": true, "wine": w}).to_string() }
+
+// ================= Version & mise à jour intégrée =================
+fn api_version() -> String {
+    serde_json::json!({
+        "version": APP_VERSION,
+        "os": std::env::consts::OS,
+        "can_update": cfg!(target_os = "windows")
+    })
+    .to_string()
+}
+
+// Le tag de release sert à construire une URL de téléchargement : on n'accepte que des caractères sûrs
+fn update_tag_ok(tag: &str) -> bool {
+    !tag.is_empty()
+        && tag.len() <= 64
+        && !tag.contains("..")
+        && tag.chars().next().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false)
+        && tag.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+// Chaîne littérale PowerShell : '...' avec les apostrophes doublées
+fn ps_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "''")) }
+
+// Lance un programme sans faire clignoter de fenêtre de console
+#[cfg(target_os = "windows")]
+fn hide_window(cmd: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000);
+}
+#[cfg(not(target_os = "windows"))]
+fn hide_window(_cmd: &mut std::process::Command) {}
+
+// Vérifie que le fichier téléchargé est bien un exécutable Windows plausible (en-tête MZ + taille)
+fn verify_update_file(path: &std::path::Path) -> Result<u64, String> {
+    use std::io::Read;
+    let len = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if len < 300_000 { return Err(format!("fichier reçu incomplet ({} octets)", len)); }
+    let mut head = [0u8; 2];
+    let ok = fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"MZ";
+    if !ok { return Err("le fichier reçu n’est pas un programme Windows valide".to_string()); }
+    Ok(len)
+}
+
+
+// Assistant PowerShell lancé après l'arrêt du serveur : attend la fin du processus, remplace l'exe, puis relance.
+// Le script est volontairement en ASCII pur (Windows PowerShell 5.1 lit sans BOM en ANSI).
+const UPDATE_HELPER_PS1: &str = r#"# Wine Manager - assistant de mise a jour (genere automatiquement)
+$ErrorActionPreference = 'SilentlyContinue'
+$exe = __EXE__
+$new = __NEW__
+$work = __WORKDIR__
+$log = __LOG__
+$oldPid = __PID__
+function Write-Log([string]$m) {
+  try { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8 } catch {}
+}
+Write-Log "[update] Assistant demarre (processus a attendre : $oldPid)"
+try {
+  $p = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
+  if ($p) { [void]$p.WaitForExit(40000) }
+} catch {}
+Start-Sleep -Milliseconds 400
+$done = $false
+for ($i = 0; $i -lt 40; $i++) {
+  if (-not (Test-Path -LiteralPath $new)) { break }
+  try { Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue } catch {}
+  try { Move-Item -LiteralPath $new -Destination $exe -Force -ErrorAction Stop } catch {}
+  if (-not (Test-Path -LiteralPath $new)) { $done = $true; break }
+  Start-Sleep -Milliseconds 500
+}
+if ($done) {
+  Write-Log "[update] Nouvelle version installee : $exe"
+  try {
+    if ($work -and (Test-Path -LiteralPath $work)) { Start-Process -FilePath $exe -WorkingDirectory $work }
+    else { Start-Process -FilePath $exe }
+    Write-Log "[update] Wine Manager relance."
+  } catch { Write-Log ("[update] Echec du redemarrage : " + $_.Exception.Message) }
+} else {
+  Write-Log "[update] Echec : impossible de remplacer le programme (fichier verrouille ou telechargement absent)."
+}
+try { Remove-Item -LiteralPath $PSCommandPath -Force } catch {}
+"#;
+
+fn update_helper_script(exe: &str, new_path: &str, workdir: &str, log: &str, pid: u32) -> String {
+    UPDATE_HELPER_PS1
+        .replace("__EXE__", &ps_quote(exe))
+        .replace("__NEW__", &ps_quote(new_path))
+        .replace("__WORKDIR__", &ps_quote(workdir))
+        .replace("__LOG__", &ps_quote(log))
+        .replace("__PID__", &pid.to_string())
+}
+
+fn api_update_install(body: &str) -> String {
+    if !cfg!(target_os = "windows") {
+        return err("La mise à jour automatique n’est disponible que sur Windows. Téléchargez la nouvelle version sur github.com/TSENayrode/wine-manager/releases.");
+    }
+    let v: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
+    let tag = v.get("tag").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
+    if !update_tag_ok(&tag) { return err("Version à installer invalide."); }
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(_) => return err("Impossible de localiser le programme Wine Manager."),
+    };
+    let exe_s = exe.to_string_lossy().to_string();
+    let work = std::env::current_dir().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+    let new_path = std::path::PathBuf::from(format!("{}.new", exe_s));
+    let new_s = new_path.to_string_lossy().to_string();
+    let url = format!("https://github.com/TSENayrode/wine-manager/releases/download/{}/WineManager.exe", tag);
+    let _ = fs::remove_file(&new_path);
+
+    // 1) curl.exe (fourni avec Windows 10/11)
+    let mut dl_ok = false;
+    {
+        let mut c = std::process::Command::new("curl.exe");
+        c.arg("-L").arg("--fail").arg("--silent").arg("--show-error")
+            .arg("--max-time").arg("240")
+            .arg("-o").arg(&new_path).arg(&url);
+        hide_window(&mut c);
+        if let Ok(out) = c.output() { dl_ok = out.status.success() && new_path.exists(); }
+    }
+    // 2) repli : PowerShell Invoke-WebRequest
+    if !dl_ok {
+        let _ = fs::remove_file(&new_path);
+        let ps_dl = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}; Invoke-WebRequest -UseBasicParsing -Uri __URL__ -OutFile __OUT__ -TimeoutSec 240"
+            .replace("__URL__", &ps_quote(&url))
+            .replace("__OUT__", &ps_quote(&new_s));
+        let mut c = std::process::Command::new("powershell.exe");
+        c.arg("-NoProfile").arg("-ExecutionPolicy").arg("Bypass").arg("-Command").arg(&ps_dl);
+        hide_window(&mut c);
+        if let Ok(out) = c.output() { dl_ok = out.status.success() && new_path.exists(); }
+    }
+    // 3) contrôle du fichier reçu
+    let size = match verify_update_file(&new_path) {
+        Ok(n) => n,
+        Err(msg) => {
+            let _ = fs::remove_file(&new_path);
+            return err(&format!("Téléchargement de la version {} impossible : {}. Vérifiez votre connexion Internet puis réessayez.", tag, msg));
+        }
+    };
+
+    // 4) écriture de l'assistant + lancement détaché
+    let helper = std::env::temp_dir().join("wine-manager-update.ps1");
+    let log = exe.parent().map(|d| d.join("wine-manager-update.log").to_string_lossy().to_string()).unwrap_or_default();
+    let script = update_helper_script(&exe_s, &new_s, &work, &log, std::process::id());
+    if fs::write(&helper, script).is_err() {
+        let _ = fs::remove_file(&new_path);
+        return err("Impossible d’écrire le script de mise à jour dans le dossier temporaire.");
+    }
+    let mut c = std::process::Command::new("powershell.exe");
+    c.arg("-NoProfile").arg("-ExecutionPolicy").arg("Bypass").arg("-WindowStyle").arg("Hidden").arg("-File").arg(&helper);
+    hide_window(&mut c);
+    c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    if c.spawn().is_err() {
+        let _ = fs::remove_file(&new_path);
+        return err("Impossible de lancer l’assistant de mise à jour (powershell.exe introuvable ?).");
+    }
+
+    // 5) réponse au navigateur puis arrêt : l'assistant remplace l'exe et le relance
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        std::process::exit(0);
+    });
+    serde_json::json!({"ok": true, "restarting": true, "tag": tag, "size": size}).to_string()
+}
+
