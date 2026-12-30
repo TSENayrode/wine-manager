@@ -7,6 +7,7 @@ use tiny_http::{Header, Method, Response, Server};
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const STYLE_CSS: &str = include_str!("../web/style.css");
 const APP_JS: &str = include_str!("../web/app.js");
+const FAVICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
 
 pub fn serve() {
     let wines: Vec<Wine> = load().wines;
@@ -27,6 +28,7 @@ pub fn serve() {
             (Method::Get, "/") | (Method::Get, "/index.html") => html_resp(INDEX_HTML),
             (Method::Get, "/style.css") => css_resp(STYLE_CSS),
             (Method::Get, "/app.js") => js_resp(APP_JS),
+            (Method::Get, "/favicon.png") => Response::from_data(FAVICON_PNG.to_vec()).with_header(header("image/png")),
             (Method::Get, "/api/wines") => json_resp(api_wines()),
             (Method::Get, "/api/tastings") => json_resp(api_tastings()),
             (Method::Get, "/api/plan") => json_resp(api_plan()),
