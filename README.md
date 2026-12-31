@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.7.0)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.8.0)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -15,7 +15,9 @@ cargo run --release
 ```
 
 ## Architecture
-- `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`), avec `web/geo.js` + `web/geo-data.js` / `web/geo-maps.js` (carte d'origine : 41 pays, 410 régions, 876 AOC) et `web/fiche.js` (aperçu, PDF et impression de la fiche technique)
+- `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`), avec `web/geo.js` + `web/geo-data.js` / `web/geo-maps.js` (carte d'origine : 41 pays, 424 régions, 1 245 AOC, 1 131 zones administratives réelles issues des fonds Simplemaps / Natural Earth) et `web/fiche.js` (aperçu, PDF et impression de la fiche technique)
+- `mobile/` — version mobile statique (sans serveur) : `wm-static.js` (stockage navigateur à la place de l'API Rust), `sw.js` et `manifest.webmanifest` (PWA), icônes ; assemblée dans `dist-mobile/` par `wm-tools/build-mobile.js` et testée par `wm-tools/test-static.js`
+- `.github/workflows/pages.yml` — GitHub Action : tests, construction de la version mobile et publication sur GitHub Pages
 - `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/wines/fiche`, `/api/aocs`, `/api/web/search`, `/api/web/fetch`, `/api/tastings`, `/api/plan/update`, `/api/version`, `/api/update/install`…)
 - `src/model.rs` — modèle de données : vins (pays, AOC, fiche technique), appellations personnalisées, dégustations (profil, photo), plan de cave (murs ajoutés + étagères à étages nommées et typées), avec migration automatique des anciens plans
 - `src/web_import.rs` — import web : recherche (DuckDuckGo, Brave, Bing en secours), téléchargement des pages et extraction (titre, description, prix, millésime, JSON-LD)
@@ -25,6 +27,44 @@ cargo run --release
 ## Sur mobile
 - La même application s'adapte aux téléphones (≤ 720 px) : **barre de navigation basse** (Ma cave, Stock, ＋ Ajouter, Déguster, Plus), **vignettes de stock compactes** qui ouvrent une **feuille d'options du vin**, **filtres repliables** et **carte d'origine en plein écran**.
 - Il suffit d'héberger `web/` + le même backend (ou d'envelopper la page dans une WebView) et d'ouvrir l'adresse depuis le téléphone sur le réseau local.
+- **Version mobile sans installation** : une version 100 % statique (sans serveur Rust) est publiée sur <https://tsenayrode.github.io/wine-manager/> et proposée en `WineManager-mobile.zip` dans chaque release — voir « Version mobile (sans installation) » ci-dessous.
+
+## 📱 Version mobile (sans installation, sur GitHub Pages)
+
+En plus du programme Windows, Wine Manager existe en **version mobile 100 % statique** : c’est la même interface que l’application de bureau, mais elle fonctionne directement dans le navigateur, sans serveur Rust à installer. Toutes vos données (vins, dégustations, photos, plan de cave, AOC personnalisées) sont enregistrées dans le stockage local du navigateur.
+
+### Ouvrir la version mobile
+
+- **En ligne (recommandé)** : <https://tsenayrode.github.io/wine-manager/>. Cette adresse est publiée automatiquement par GitHub Actions à chaque mise à jour de l’application.
+- **Depuis les releases** : téléchargez **`WineManager-mobile.zip`** dans la dernière [release GitHub](https://github.com/TSENayrode/wine-manager/releases/latest), décompressez-le, puis ouvrez `index.html` dans votre navigateur. Le zip contient tout le nécessaire (aucune dépendance, aucun serveur) ; vous pouvez aussi héberger son contenu sur n’importe quel hébergement de fichiers statiques.
+
+> La version mobile démarre avec une cave vide (aucune donnée de démonstration). Les données de la version Windows (`wine_manager_data.json` et dossier `photos/`) ne sont pas reprises automatiquement.
+
+### Installer sur l’écran d’accueil
+
+La version mobile est une **application web installable (PWA)** : une fois ajoutée à l’écran d’accueil, elle s’ouvre en plein écran comme une application et fonctionne **hors-ligne** après le premier chargement complet.
+
+- **Android (Chrome, Edge…)** : ouvrez <https://tsenayrode.github.io/wine-manager/>, puis menu **⋮ → Installer l’application** (ou **Ajouter à l’écran d’accueil**).
+- **iPhone / iPad (Safari)** : ouvrez la même adresse, touchez **Partager → Sur l’écran d’accueil**, puis **Ajouter**.
+- **Ordinateur (Chrome, Edge)** : l’icône d’installation apparaît à droite de la barre d’adresse (ou menu **⋮ → Installer Wine Manager**).
+
+L’installation sur l’écran d’accueil et le mode hors-ligne nécessitent que la page soit servie en **https** (c’est le cas de GitHub Pages). Ouvert directement depuis le zip en `file://`, le fichier `index.html` fonctionne, mais sans installation ni cache hors-ligne.
+
+### Ce que vous pouvez faire
+
+Tout le cœur de Wine Manager est disponible : ajout, modification et suppression de vins, stock, fiche technique, dégustations avec photo, plan de cave, AOC personnalisées, thèmes, carte d’origine et visite guidée. Les photos sont redimensionnées par l’application puis stockées dans le navigateur.
+
+### Limites à connaître
+
+- **Données locales au navigateur** : les données restent sur l’appareil et dans le navigateur utilisés. Elles ne sont **pas synchronisées** entre appareils ni avec la version Windows, et il n’existe pas encore d’export/import entre les deux versions. Utilisez toujours le même navigateur et le même appareil pour les retrouver.
+- **Effacement possible** : supprimer les données de navigation du site, désinstaller l’application ou changer d’appareil efface la cave mobile. Pensez à ne pas effacer les données du site si vous y tenez.
+- **Espace de stockage limité** : le stockage local du navigateur offre généralement quelques mégaoctets (souvent 5 à 10 Mo selon le navigateur). Les photos de dégustation occupent l’essentiel de cet espace ; si la limite est atteinte, Wine Manager affiche un message clair et n’enregistre pas la modification. Supprimez d’anciennes photos ou fiches pour libérer de la place.
+- **Recherche et import web indisponibles** : ces fonctions ont besoin du serveur local de la version Windows (téléchargement des pages, contournement des restrictions du navigateur). Dans la version mobile, elles affichent : « Indisponible en version mobile (sans serveur local) : utilisez la version Windows pour la recherche et l’import web. »
+- **Mises à jour manuelles** : la version mobile ne s’installe pas toute seule. Le bouton **Vérifier les mises à jour** des Paramètres indique si une version plus récente existe et renvoie vers [GitHub Releases](https://github.com/TSENayrode/wine-manager/releases/latest) ; il suffit ensuite de recharger la page (GitHub Pages sert la nouvelle version) ou de télécharger le nouveau zip. Vos données restent dans le navigateur tant que vous utilisez la même adresse et le même navigateur.
+
+### Pour les mainteneurs
+
+La version mobile est assemblée dans `dist-mobile/` par `node wm-tools/build-mobile.js` (Node 18 ou plus, sans dépendance npm) à partir de `web/` et `mobile/`. Le workflow `.github/workflows/pages.yml` lance les tests (`node wm-tools/test-static.js`), la construit, puis la déploie sur GitHub Pages. Dans **Settings → Pages**, la source doit être réglée sur **GitHub Actions**. `dist-mobile/` est un dossier généré, à ne pas commiter (déjà dans le `.gitignore`).
 
 ## Fonctionnalités
 - **🏠 Ma cave** : salutation et résumé de la cave, tuiles cliquables (à boire vite, prêts à boire, à noter, hors stock), répartition par couleur, fenêtre de garde, mini-plan de la cave, colonnes « Prêts à boire » / « Reste à noter », dernières dégustations
@@ -34,15 +74,40 @@ cargo run --release
 - **⬆️ Mise à jour intégrée** : vérifie la dernière version publiée sur GitHub et, si besoin, la télécharge, remplace le programme et redémarre l'application (bouton dans la barre latérale ou dans Paramètres)
 - **🎓 Guide de démarrage** : visite guidée en 11 étapes (bienvenue, accueil, stock, carte d'un vin, dégustation, ajout d'un vin, plan de cave, « Selon mes envies », thèmes et mises à jour) qui met l'élément concerné en surbrillance et affiche le bon onglet derrière ; proposée une seule fois au premier lancement, relançable à tout moment par « 🎓 Guide de démarrage » dans le menu ou dans Paramètres
 - **👃 Dégustation** : l'onglet s'ouvre sur **vos notes déjà prises**, toutes dépliées et rangées par vin ; bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock**, la fiche de saisie passe alors au-dessus des notes et se referme après enregistrement ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (rail horizontal Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; étoile en Y à trois branches pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
-- **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables (voir ci-dessous)
+- **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables ; cases cliquables (plusieurs à la fois) puis choix du vin dans un panneau flottant avec recherche ; un même vin peut occuper plusieurs cases ; aperçu de la cave cliquable sur l'Accueil (voir ci-dessous)
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel, et champs facultatifs **lieu d'achat** / **date du dernier achat**
 - **🏷️ Étagères nommées et typées** : nom modifiable et **type de vins** facultatif (Rouges, Blancs, Rosés, Pétillants, Mixtes, Champagnes ou texte libre) affichés sur l'étagère dans les deux vues du plan, avec les couleurs réellement rangées (voir ci-dessous)
-- **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** en SVG (zones viticoles réelles) recentrée sur la région du vin, exploration libre, et appellations personnalisées (voir ci-dessous)
+- **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** en SVG fondée sur les vraies zones administratives (Simplemaps / Natural Earth) recentrée sur la région du vin, exploration libre par zone puis par pastille, et appellations personnalisées (voir ci-dessous)
 - **📱 Mobile** : navigation basse, vignettes de stock cliquables → feuille d'options du vin, filtres repliables, carte d'origine plein écran (voir ci-dessous)
 - **🌐 Import depuis le web** : depuis « Ajouter un vin », recherche par nom ou adresse d'une page produit → **aperçu éditable** → ajout à la cave ou ouverture dans le formulaire (voir ci-dessous)
 - **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.8.0 — Cartes réelles Simplemaps, version mobile publiée, plan de cave plus direct
+
+### 🗺️ Cartes d'origine : les vraies découpes administratives
+- Les cartes des 41 pays sont dessinées à partir des **fonds Simplemaps / Natural Earth** (régions, départements, États, comtés…) : **1 131 zones réelles**, noms en français, libellés placés automatiquement sans chevauchement (un nom trop à l'étroit s'affiche au clic sur la zone ou dans la liste).
+- **Pour un vin** : la carte du pays met en couleur la zone qui contient sa région viticole, avec la pastille et le nom de la région, et le panneau latéral indique « 🗺️ Zone sur la carte : … » (ex. Bordeaux → Nouvelle-Aquitaine).
+- **Explorer librement** : la liste de droite regroupe les régions par zone ; un clic sur une zone (sur la carte ou dans la liste) affiche ses **pastilles de régions viticoles** — un clic sur une pastille ouvre la région —, les appellations de la zone, et replie « Régions hors carte » et « Zones sans région viticole ».
+- Carte du monde : pays cliquables, bouton **Europe** pour un zoom lisible sur les pays viticoles (libellés affichés).
+- Attribution affichée sous la carte : « Fonds de carte : © Simplemaps.com — Natural Earth (Royaume-Uni, Australie, Canada) ».
+
+### 📱 Version mobile publiée sur GitHub Pages
+- **<https://tsenayrode.github.io/wine-manager/>** : la même application, en version 100 % statique (sans serveur Rust), installable sur l'écran d'accueil et disponible **hors-ligne** après le premier chargement. Les données restent dans le navigateur de l'appareil.
+- Une **GitHub Action** (`.github/workflows/pages.yml`) teste, construit et publie cette version à chaque mise à jour.
+- **`WineManager-mobile.zip`** est joint à la release : décompressez-le et ouvrez `index.html` pour l'utiliser sans installation (voir « Version mobile (sans installation) »).
+- La recherche et l'import web, qui ont besoin du serveur local, indiquent clairement qu'ils ne sont pas disponibles dans cette version.
+
+### 🗄️ Plan de cave : cliquer les cases, puis choisir le vin
+- **Plus de vin à sélectionner avant** : on clique une ou plusieurs **cases** de la vue de face (Maj+clic pour une plage sur la même étagère, bouton **☑** pour toute l'étagère), un panneau flottant s'ouvre avec une recherche et la liste des vins, et un clic sur un vin remplit toutes les cases cochées.
+- On peut ranger **le même vin sur plusieurs cases** d'une étagère (la légende et les listes regroupent les doublons avec « ×N ») ; le bouton **Vider** libère les cases sélectionnées.
+- **Aperçu de la cave sur l'Accueil cliquable** : un clic sur une étagère ouvre le plan directement sur elle, avec un repère visuel ; un clic sur une pastille de vin ouvre sa fiche. Une légende et un état vide plus clairs accompagnent le mini-plan.
+- Le bouton « Situer » surligne désormais **tous** les emplacements d'un vin.
+
+### 🔄 Compatibilité
+- Aucun changement de format des données : les fichiers `wine_manager_data.json` existants s'ouvrent tels quels.
+- Les cartes ne chargent plus les anciennes données de régions schématiques : `web/geo-maps.js` contient maintenant les fonds administratifs et leurs positions.
 
 ## Nouveautés v0.7.0 — Carte d'origine ciblée sur le vin, mobile allégé
 
@@ -202,3 +267,8 @@ Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étag�
 ### 🔄 Compatibilité
 - Les anciens plans en grille (`rows/cols/cells`) sont automatiquement convertis en étagères (îlots) à la première ouverture, sans perdre les vins rangés.
 - Les anciens fichiers `wine_manager_data.json` (sans murs ni étages) sont lus sans erreur : les étagères reçoivent 1 étage par défaut et gardent leurs emplacements.
+
+## Crédits et licences
+- **Fonds de carte** : © [Simplemaps.com](https://simplemaps.com/resources/svg-maps) — Natural Earth (Royaume-Uni, Australie, Canada). Les tracés ont été simplifiés et transformés pour la carte d'origine de Wine Manager ; les données complètes restent disponibles sur simplemaps.com.
+- **Régions viticoles et appellations** (`web/geo-data.js`, `WM_GEO_SUBS`) : données rédigées pour Wine Manager, fournies à titre indicatif.
+- Le reste du code et des textes de Wine Manager est publié dans ce dépôt.

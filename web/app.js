@@ -217,7 +217,7 @@ function setSidebarOpen(open){
   const sc = $("#sideScrim"); if (sc) sc.hidden = !open;
 }
 function renderAll(){
-  renderSidebarStats(); renderHome(); renderStock(); renderTastingSheet(); renderTastingHistory(); renderPlan(); syncPlanWineOptions(); updateOverall(); renderSettings();
+  renderSidebarStats(); renderHome(); renderStock(); renderTastingSheet(); renderTastingHistory(); renderPlan(); updateOverall(); renderSettings();
 }
 function renderSidebarStats(){
   const bottles = state.wines.reduce((a,w)=>a+w.quantity,0);
@@ -327,7 +327,7 @@ function renderHome(){
   const placedCount = (state.plan ? (state.plan.shelves || []) : []).reduce((a, sh) => a + (sh.slot_wine_ids || []).filter(id => wines.some(w => w.id === id)).length, 0);
   const hint = $("#ovPlanHint");
   if (hint) hint.innerHTML = wines.length
-    ? (placedCount ? '📍 <b>' + plural(placedCount, "vin") + ' rangé' + (placedCount > 1 ? 's' : '') + '</b> dans le plan sur ' + inStock.length + ' en stock — cliquez sur le mini-plan pour l’ouvrir.' : 'Aucun vin rangé dans le plan pour l’instant — cliquez sur le mini-plan pour dessiner votre cave.')
+    ? (placedCount ? '📍 <b>' + plural(placedCount, "bouteille") + ' rangée' + (placedCount > 1 ? 's' : '') + '</b> dans le plan sur ' + inStock.length + ' en stock — cliquez une étagère pour l’ouvrir dans le plan, ou une pastille pour voir la fiche du vin.' : 'Aucun vin rangé dans le plan pour l’instant — cliquez sur le mini-plan pour dessiner votre cave.')
     : 'Ajoutez un vin pour voir votre cave ici.';
 
   // --- Prêts à boire / Reste à noter ---
@@ -607,15 +607,23 @@ function bindWineSheet(){
 }
 // ---- Fiche de dégustation en cours : choix du vin (nouveau ou en stock) ----
 // ================= « Situer » : retrouver un vin dans le plan =================
+// Toutes les cases où ce vin est rangé (un même vin peut occuper plusieurs emplacements)
+function winePlacements(wineId){
+  const id = Number(wineId), out = [];
+  if (!id || !state.plan) return out;
+  (state.plan.shelves || []).forEach(sh=>{
+    (sh.slot_wine_ids || []).forEach((wid, idx)=>{
+      if (Number(wid) !== id) return;
+      const label = shelfLocationLabel(sh, idx);
+      out.push({ shelf: sh, index: idx, label: label, full: wallName(sh.wall_id || "") + " · " + label, wall: sh.wall_id || "islands" });
+    });
+  });
+  return out;
+}
+// Premier emplacement d'un vin (pour le repérage : on ouvre le mur de la première case trouvée)
 function tastingPlacement(w){
-  const id = Number(w && w.id); if (!id || !state.plan) return null;
-  for (const sh of (state.plan.shelves || [])){
-    const idx = (sh.slot_wine_ids || []).indexOf(id);
-    if (idx >= 0){
-      return { shelf: sh, index: idx, label: shelfLocationLabel(sh, idx), full: wallName(sh.wall_id || "") + " · " + shelfLocationLabel(sh, idx), wall: sh.wall_id || "islands" };
-    }
-  }
-  return null;
+  const placements = winePlacements(w && w.id);
+  return placements.length ? placements[0] : null;
 }
 function clearLocate(rerender){
   if (locateWineId === null && locateShelfId === null) return;
@@ -629,6 +637,8 @@ function locateWine(id){
   const p = tastingPlacement(w);
   locateWineId = w.id;
   locateShelfId = p ? p.shelf.id : null;
+  // nouveau repérage : on repart d'une sélection de cases vide
+  selectedCells = []; cellSelectionAnchor = null; cellWineQuery = "";
   if (p){ activeWall = p.wall; selectedShelfId = p.shelf.id; selectedWallId = null; }
   else { selectedShelfId = null; selectedWallId = null; if (!activeWall) activeWall = "north"; }
   setTab("plan");
@@ -643,11 +653,13 @@ function renderLocateBanner(){
   const el = $("#planLocate"); if (!el) return;
   const w = locateWineId !== null ? state.wines.find(x => x.id === locateWineId) : null;
   if (!w){ el.hidden = true; el.innerHTML = ""; return; }
-  const p = tastingPlacement(w);
+  const placements = winePlacements(w.id);
+  const p = placements.length ? placements[0] : null;
   let html;
   if (p){
+    const more = placements.length > 1 ? ' et ' + plural(placements.length - 1, "autre emplacement", "autres emplacements") : '';
     html = '<span class="pl-ico">📍</span><div class="pl-main"><b>' + esc(w.name) + ' ' + esc(String(w.vintage || "")) + '</b>'
-      + '<span>' + esc(p.full) + ' — surligné dans la vue de dessus et dans la vue de face.</span></div>';
+      + '<span>' + esc(p.full) + more + ' — surligné dans la vue de dessus et dans la vue de face.</span></div>';
   } else {
     if (locateShelfId !== null){
       locateShelfId = null;
@@ -656,7 +668,7 @@ function renderLocateBanner(){
     const loc = (w.location || "").trim();
     html = '<span class="pl-ico">🧭</span><div class="pl-main"><b>' + esc(w.name) + ' ' + esc(String(w.vintage || "")) + ' n’est pas encore rangé dans le plan.</b>'
       + '<span>' + (loc ? 'Emplacement noté dans sa fiche : « ' + esc(loc) + ' ». ' : 'Aucun emplacement n’est indiqué dans sa fiche. ')
-      + 'Choisissez ce vin dans « Vin à placer » ci-dessous, puis cliquez un emplacement libre dans la vue de face.</span></div>'
+      + 'Cliquez une ou plusieurs cases dans la vue de face, puis choisissez ce vin dans la liste pour l’y ranger.</span></div>'
       + '<button type="button" class="btn btn-primary btn-sm" data-pl-place="' + w.id + '">📦 Je veux le ranger</button>';
   }
   html += '<button type="button" class="btn btn-ghost btn-sm pl-close" data-pl-close="1" aria-label="Fermer le repérage" title="Arrêter le repérage">✕</button>';
@@ -664,9 +676,8 @@ function renderLocateBanner(){
   el.hidden = false;
   const place = el.querySelector("[data-pl-place]");
   if (place) place.onclick = ()=>{
-    const sel = $("#planWine"); if (sel) sel.value = String(w.id);
     const elev = $("#elevation"); if (elev && elev.scrollIntoView){ try{ elev.scrollIntoView({ block: "center", behavior: "smooth" }); }catch(e){} }
-    toast("Vin sélectionné : cliquez un emplacement libre dans la vue de face pour le ranger");
+    toast("Cliquez une ou plusieurs cases dans la vue de face, puis choisissez « " + w.name + " » dans la liste");
   };
   const close = el.querySelector("[data-pl-close]");
   if (close) close.onclick = ()=> clearLocate(true);
@@ -1586,7 +1597,7 @@ function resetTasting(){
 }
 
 // ---- Photos des dégustations ----
-function photoUrl(name){ return name ? "/photos/" + encodeURIComponent(name) : ""; }
+function photoUrl(name){ if (!name) return ""; const s = String(name); if (s.indexOf("data:") === 0 || s.indexOf("blob:") === 0) return s; return "/photos/" + encodeURIComponent(s); }
 // Redimensionne la photo (1000 px max) et la convertit en JPEG pour un stockage léger.
 function loadImageFile(file){
   return new Promise((resolve, reject)=>{
@@ -1787,15 +1798,15 @@ function bindTastingHistory(){
     try{ await post("/api/tastings/delete", { id: Number(b.dataset.delTasting) }); openTastingDetails.delete(Number(b.dataset.delTasting)); await loadState(); toast("Dégustation supprimée"); }catch(e){ toast(e.message, true); }
   });
 }
-function syncPlanWineOptions(){
-  const sel = $("#planWine"); if (!sel) return;
-  const cur = sel.value;
-  sel.innerHTML = state.wines.map(w=>'<option value="'+w.id+'">'+esc(w.name)+' '+w.vintage+'</option>').join("") || '<option value="">Aucun vin</option>';
-  if (state.wines.some(w=>String(w.id)===cur)) sel.value = cur;
-}
 let selectedShelfId = null;
 let selectedWallId = null;
 let activeWall = "north"; // onglet de la vue de face : north/east/south/west, id de mur perso, ou "islands"
+// Cases cochées dans la vue de face (une entrée par case, sur un mur ou plusieurs) : { shelfId, idx }
+let selectedCells = [];
+let cellSelectionAnchor = null; // dernière case cliquée, pour la sélection par plage (Maj+clic)
+let cellWineQuery = "";         // recherche dans la liste des vins du panneau de sélection
+let planBusy = false;            // évite un double envoi pendant l'enregistrement du plan
+let shelfFocusTimer = null;      // minuterie de la mise en évidence d'une étagère ouverte depuis l'accueil
 let planDirty = false;
 function clonePlan(p){ return JSON.parse(JSON.stringify(p)); }
 const BUILTIN_WALLS = [
@@ -1850,6 +1861,7 @@ function ensurePlan(){
   if (activeWall !== "islands" && !wallById(activeWall)) activeWall = "north";
   if (selectedShelfId && !p.shelves.some(s=>s.id===selectedShelfId)) selectedShelfId = null;
   if (selectedWallId && !p.walls.some(w=>w.id===selectedWallId)) selectedWallId = null;
+  syncCellSelection();
 }
 function shelfLocationLabel(sh, i){
   const slots = Math.max(1, sh.slots);
@@ -1872,6 +1884,22 @@ function shelfPlacedWines(sh){
   const list = [];
   (sh.slot_wine_ids||[]).forEach(id=>{ if (!id) return; const w = state.wines.find(x=>x.id===id); if (w) list.push(w); });
   return list;
+}
+// Un même vin peut occuper plusieurs cases : regroupe les bouteilles par vin pour les listes
+function groupWineList(wines){
+  const groups = [], byId = {};
+  (wines||[]).forEach(w=>{
+    const k = String(w.id);
+    if (!byId[k]){ byId[k] = { wine: w, count: 0 }; groups.push(byId[k]); }
+    byId[k].count++;
+  });
+  return groups;
+}
+// Vrai si l'étagère contient au moins une bouteille de ce vin
+function shelfHasWine(sh, wineId){
+  const id = Number(wineId);
+  if (!id) return false;
+  return (sh.slot_wine_ids||[]).some(wid => Number(wid) === id);
 }
 // Résumé des types de vins présents, par couleur : « 2 rouges · 1 blanc »
 function shelfColorSummary(sh){
@@ -1928,7 +1956,7 @@ function renderTopView(){
   (state.plan.shelves||[]).forEach(sh=>{
     const vert = shelfAxis(sh) === "vertical";
     const el = document.createElement("div");
-    el.className = "shelf-el " + (vert ? "vertical" : "horizontal") + (sh.id === selectedShelfId ? " selected" : "") + (sh.wall_id ? "" : " island") + (locateWineId !== null && sh.id === locateShelfId ? " located" : "");
+    el.className = "shelf-el " + (vert ? "vertical" : "horizontal") + (sh.id === selectedShelfId ? " selected" : "") + (sh.wall_id ? "" : " island") + (locateWineId !== null && shelfHasWine(sh, locateWineId) ? " located" : "");
     el.dataset.shelfId = sh.id;
     el.style.left = sh.x + "%"; el.style.top = sh.y + "%";
     if (vert){ el.style.width = "18px"; el.style.height = sh.length + "%"; }
@@ -2194,25 +2222,34 @@ function renderFrontView(){
 // Construit un meuble (étagère vue de face) : en-tête + grille étages × places.
 function buildFurniture(sh, island){
   const active = sh.id === selectedShelfId;
+  const locatedShelf = locateWineId !== null && shelfHasWine(sh, locateWineId);
   const f = document.createElement("div");
-  f.className = "furniture" + (active ? " selected" : "") + (island ? " island-furniture" : "") + (locateWineId !== null && sh.id === locateShelfId ? " located" : "");
+  f.className = "furniture" + (active ? " selected" : "") + (island ? " island-furniture" : "") + (locatedShelf ? " located" : "");
   f.dataset.shelfId = sh.id;
-  const locIdx = (locateWineId !== null && sh.id === locateShelfId) ? (sh.slot_wine_ids || []).indexOf(locateWineId) : -1;
   f.title = sh.label + " — " + sh.tiers + " étage(s) × " + sh.slots + " place(s)";
-  const head = document.createElement("button"); head.type = "button"; head.className = "furn-head";
-  head.innerHTML = '<span class="furn-head-txt"><span class="furn-name">' + esc(sh.label) + '</span><span class="furn-kind">' + esc(shelfKindText(sh)) + '</span></span><span class="furn-cap">' + sh.tiers + " ét. × " + sh.slots + '</span>';
-  head.onclick = (ev)=>{ ev.stopPropagation(); selectedShelfId = sh.id; renderPlan(); };
+  const head = document.createElement("div"); head.className = "furn-head";
+  head.innerHTML = '<button type="button" class="furn-title" title="Sélectionner cette étagère pour la régler"><span class="furn-head-txt"><span class="furn-name">' + esc(sh.label) + '</span><span class="furn-kind">' + esc(shelfKindText(sh)) + '</span></span><span class="furn-cap">' + sh.tiers + " ét. × " + sh.slots + '</span></button>'
+    + '<button type="button" class="furn-selall" aria-label="Tout sélectionner sur cette étagère" aria-pressed="false" title="Tout sélectionner sur cette étagère">☑</button>';
+  const titleBtn = head.querySelector(".furn-title");
+  titleBtn.onclick = (ev)=>{ ev.stopPropagation(); selectedShelfId = sh.id; selectedWallId = null; refreshPlanSelectionPanels(); };
+  const allBtn = head.querySelector(".furn-selall");
+  allBtn.onclick = (ev)=>{ ev.stopPropagation(); if (!planBusy) toggleShelfCellSelection(sh.id); };
   f.appendChild(head);
   const body = document.createElement("div"); body.className = "furn-body"; body.style.gridTemplateColumns = "repeat(" + sh.slots + ", minmax(0,1fr))";
   for (let t = 0; t < sh.tiers; t++){
     for (let c = 0; c < sh.slots; c++){
+      const idx = t * sh.slots + c;
       const w = slotWine(sh, t, c);
+      const isSel = isCellSelected(sh.id, idx);
+      const isLoc = locateWineId !== null && Number((sh.slot_wine_ids || [])[idx]) === Number(locateWineId);
       const cell = document.createElement("button"); cell.type = "button";
-      cell.className = "furn-slot" + (w ? " filled" : "") + (w && (t * sh.slots + c) === locIdx ? " located" : "");
+      cell.className = "furn-slot" + (w ? " filled" : "") + (isSel ? " selected" : "") + (isLoc ? " located" : "");
       cell.dataset.shelfId = sh.id; cell.dataset.tier = String(t); cell.dataset.col = String(c);
-      cell.title = w ? (w.name + " " + w.vintage + " — cliquer pour retirer") : ("Placer le vin sélectionné : " + shelfLocationLabel(sh, t * sh.slots + c));
+      cell.setAttribute("aria-pressed", isSel ? "true" : "false");
+      cell.setAttribute("aria-label", (w ? w.name + " " + w.vintage + " — " : "Case vide — ") + shelfLocationLabel(sh, idx) + (isSel ? " — sélectionnée" : " — cliquer pour sélectionner"));
+      cell.title = w ? (w.name + " " + w.vintage + " — cliquer pour sélectionner ou désélectionner") : ("Case vide — cliquer pour sélectionner (" + shelfLocationLabel(sh, idx) + ")");
       if (w){
-        cell.innerHTML = bottleSVG(w, 58) + '<span class="furn-vint">' + String(w.vintage).slice(2) + '</span>';
+        cell.innerHTML = bottleSVG(w, 58) + '<span class="furn-vint">' + esc(String(w.vintage || "").slice(2)) + '</span>';
       } else {
         cell.innerHTML = '<span class="plus">+</span>';
       }
@@ -2224,23 +2261,268 @@ function buildFurniture(sh, island){
 }
 function bindFurniture(root){
   root.querySelectorAll(".furn-slot").forEach(btn=>{
-    btn.onclick = async (ev)=>{
+    btn.onclick = (ev)=>{
       ev.stopPropagation();
+      if (planBusy) return;
       const sh = state.plan.shelves.find(x=>x.id===btn.dataset.shelfId); if (!sh) return;
       const idx = Number(btn.dataset.tier) * sh.slots + Number(btn.dataset.col);
-      const selEl = $("#planWine");
-      const sel = selEl ? Number(selEl.value || 0) : 0;
-      if (sh.slot_wine_ids[idx]){
-        sh.slot_wine_ids[idx] = null;
-      } else {
-        if (!sel){ toast("Choisissez d’abord un vin à placer dans la liste « Vin à placer »", true); return; }
-        state.plan.shelves.forEach(s2=>{ s2.slot_wine_ids = s2.slot_wine_ids.map(v => v === sel ? null : v); });
-        sh.slot_wine_ids[idx] = sel;
-      }
-      selectedShelfId = sh.id;
-      await persistPlan("Emplacement mis à jour 📍");
+      toggleCellSelection(sh.id, idx, !!ev.shiftKey);
     };
   });
+}
+
+// ============ SÉLECTION DES CASES ET CHOIX DU VIN ============
+// Un clic sur une case (vide ou remplie) la coche ou la décoche ; on peut en cocher sur plusieurs étagères et plusieurs murs.
+function isCellSelected(shelfId, idx){
+  return selectedCells.some(c => c.shelfId === shelfId && c.idx === idx);
+}
+// Retire de la sélection les cases dont l'étagère a été supprimée ou dont la grille a rétréci
+function syncCellSelection(){
+  const shelves = state.plan?.shelves || [];
+  const seen = {}, next = [];
+  selectedCells.forEach(c=>{
+    if (!c) return;
+    const sh = shelves.find(x=>x.id === c.shelfId); if (!sh) return;
+    const idx = Number(c.idx);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= shelfCapacity(sh)) return;
+    const key = c.shelfId + ":" + idx; if (seen[key]) return;
+    seen[key] = true; next.push({ shelfId: c.shelfId, idx: idx });
+  });
+  selectedCells = next;
+  if (cellSelectionAnchor){
+    const a = cellSelectionAnchor, sh = shelves.find(x=>x.id === a.shelfId);
+    if (!sh || !Number.isInteger(a.idx) || a.idx < 0 || a.idx >= shelfCapacity(sh)) cellSelectionAnchor = null;
+  }
+  return selectedCells;
+}
+// Met à jour la sélection de l'étagère (et du mur) dans la vue de dessus et le panneau latéral, sans re-rendre la vue de face
+function refreshPlanSelectionPanels(){
+  $$("#caveCanvas .shelf-el").forEach(el=> el.classList.toggle("selected", el.dataset.shelfId === selectedShelfId));
+  $$("#caveCanvas .wall-el").forEach(el=> el.classList.toggle("selected", el.dataset.wallId === selectedWallId));
+  $$("#elevation .furniture").forEach(el=> el.classList.toggle("selected", el.dataset.shelfId === selectedShelfId));
+  renderShelfIndex();
+  renderShelfEditor();
+}
+// Reflète la sélection sur les cases visibles et met à jour le panneau d'action
+function refreshCellSelectionUI(opts){
+  syncCellSelection();
+  const lookup = {};
+  selectedCells.forEach(c=>{ lookup[c.shelfId + ":" + c.idx] = true; });
+  $$("#elevation .furn-slot").forEach(btn=>{
+    const sh = state.plan.shelves.find(x=>x.id === btn.dataset.shelfId); if (!sh) return;
+    const tier = Number(btn.dataset.tier), col = Number(btn.dataset.col), idx = tier * sh.slots + col;
+    const on = !!lookup[sh.id + ":" + idx];
+    btn.classList.toggle("selected", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    const w = slotWine(sh, tier, col);
+    btn.title = (w ? w.name + " " + w.vintage + " — " : "Case vide — ") + shelfLocationLabel(sh, idx) + (on ? " — sélectionnée (cliquer pour désélectionner)" : " — cliquer pour sélectionner");
+  });
+  $$("#elevation .furn-selall").forEach(btn=>{
+    const f = btn.closest(".furniture"); if (!f) return;
+    const sh = state.plan.shelves.find(x=>x.id === f.dataset.shelfId); if (!sh) return;
+    const cap = shelfCapacity(sh), cnt = selectedCells.filter(c=>c.shelfId === sh.id).length;
+    const all = cap > 0 && cnt === cap;
+    btn.classList.toggle("all-on", all);
+    btn.setAttribute("aria-pressed", all ? "true" : "false");
+    const label = all ? "Tout désélectionner sur cette étagère" : "Tout sélectionner sur cette étagère";
+    btn.title = label; btn.setAttribute("aria-label", label);
+  });
+  renderPlanActionBar();
+  if (opts && opts.panels) refreshPlanSelectionPanels();
+}
+// Clic simple : coche/décoche la case. Maj+clic : coche toute la plage depuis la dernière case cliquée, sur la même étagère.
+function toggleCellSelection(shelfId, idx, range){
+  syncCellSelection();
+  const sh = state.plan.shelves.find(x=>x.id === shelfId); if (!sh) return;
+  const cap = shelfCapacity(sh); idx = Number(idx);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= cap) return;
+  if (range && cellSelectionAnchor && cellSelectionAnchor.shelfId === shelfId){
+    const lo = Math.min(cellSelectionAnchor.idx, idx), hi = Math.max(cellSelectionAnchor.idx, idx);
+    for (let i = lo; i <= hi; i++){ if (!isCellSelected(shelfId, i)) selectedCells.push({ shelfId: shelfId, idx: i }); }
+  } else {
+    const existing = selectedCells.findIndex(c=>c.shelfId === shelfId && c.idx === idx);
+    if (existing >= 0){
+      selectedCells.splice(existing, 1);
+      if (cellSelectionAnchor && cellSelectionAnchor.shelfId === shelfId && cellSelectionAnchor.idx === idx) cellSelectionAnchor = null;
+    } else {
+      selectedCells.push({ shelfId: shelfId, idx: idx });
+      cellSelectionAnchor = { shelfId: shelfId, idx: idx };
+    }
+  }
+  if (!selectedCells.length){ cellSelectionAnchor = null; cellWineQuery = ""; }
+  selectedShelfId = sh.id; selectedWallId = null;
+  refreshCellSelectionUI({ panels: true });
+}
+// Bouton ☑ de l'en-tête d'une étagère : coche toutes ses cases, ou les décoche si elles le sont déjà toutes
+function toggleShelfCellSelection(shelfId){
+  syncCellSelection();
+  const sh = state.plan.shelves.find(x=>x.id === shelfId); if (!sh) return;
+  const cap = shelfCapacity(sh);
+  const all = cap > 0 && selectedCells.filter(c=>c.shelfId === shelfId).length === cap;
+  if (all){
+    selectedCells = selectedCells.filter(c=>c.shelfId !== shelfId);
+  } else {
+    for (let i = 0; i < cap; i++){ if (!isCellSelected(shelfId, i)) selectedCells.push({ shelfId: shelfId, idx: i }); }
+  }
+  if (cellSelectionAnchor && cellSelectionAnchor.shelfId === shelfId) cellSelectionAnchor = null;
+  if (!selectedCells.length){ cellSelectionAnchor = null; cellWineQuery = ""; }
+  selectedShelfId = sh.id; selectedWallId = null;
+  refreshCellSelectionUI({ panels: true });
+}
+function clearCellSelection(rerender){
+  selectedCells = []; cellSelectionAnchor = null; cellWineQuery = "";
+  if (rerender === false) return;
+  refreshCellSelectionUI();
+}
+function cellWineMatches(w, q){
+  if (!q) return true;
+  return norm([w.name, w.vintage, w.producer, w.region, w.aoc, w.grape, w.color].filter(Boolean).join(" ")).includes(q);
+}
+function renderPlanWineChoices(){
+  const box = $("#cellWineChoices"); if (!box) return;
+  const wines = state.wines || [];
+  if (!wines.length){ box.innerHTML = '<div class="ca-empty"><b>Aucun vin dans votre cave.</b><span>Ajoutez d’abord un vin depuis l’onglet « Ajouter un vin ».</span></div>'; return; }
+  const raw = cellWineQuery.trim(), q = norm(raw);
+  const list = wines.filter(w => cellWineMatches(w, q)).sort((a,b)=>{
+    const da = Number(a.quantity || 0) > 0 ? 0 : 1, db = Number(b.quantity || 0) > 0 ? 0 : 1;
+    if (da !== db) return da - db;
+    return String(a.name || "").localeCompare(String(b.name || ""), "fr") || (Number(a.vintage || 0) - Number(b.vintage || 0));
+  });
+  if (!list.length){ box.innerHTML = '<div class="ca-empty"><b>Aucun vin ne correspond à « ' + esc(raw) + ' ».</b><span>Essayez un autre nom, un producteur, un millésime ou une région.</span></div>'; return; }
+  const n = selectedCells.length;
+  box.innerHTML = list.map(w=>{
+    const qty = Number(w.quantity || 0);
+    const sub = [w.vintage ? String(w.vintage) : "", w.producer, qty > 0 ? plural(qty, "bouteille") + " en stock" : "hors stock"].filter(Boolean).join(" · ");
+    const fullName = w.name + (w.vintage ? " " + w.vintage : "");
+    return '<button type="button" class="ca-wine" data-ca-wine="' + Number(w.id) + '" title="Remplir ' + n + ' case' + (n > 1 ? 's' : '') + ' avec ' + esc(fullName) + '">'
+      + '<span class="ca-wine-dot" style="background:' + colorHex(w.color) + '" aria-hidden="true"></span>'
+      + '<span class="ca-wine-main"><b>' + esc(w.name || "Vin sans nom") + '</b><span>' + esc(sub || "—") + '</span></span>'
+      + '<span class="ca-wine-go" aria-hidden="true">Mettre →</span>'
+      + '</button>';
+  }).join("");
+}
+// ============ ÉTAGÈRE CLIQUÉE DEPUIS L'ACCUEIL ============
+// Ouvre le plan directement sur l'étagère choisie dans l'aperçu de l'accueil, puis la met en évidence quelques secondes
+function openShelfFromHome(shelfId){
+  const sh = state.plan ? (state.plan.shelves || []).find(x=>x.id === shelfId) : null;
+  if (!sh){ setTab("plan"); return; }
+  selectedCells = []; cellSelectionAnchor = null; cellWineQuery = "";
+  if (locateWineId !== null || locateShelfId !== null) clearLocate(false);
+  selectedShelfId = sh.id; selectedWallId = null; activeWall = sh.wall_id || "islands";
+  setTab("plan");
+  renderPlan();
+  revealShelfFromHome(sh.id);
+}
+// Fait défiler la vue de face jusqu'à l'étagère et l'entoure un instant d'un halo (classe .shelf-focus)
+function revealShelfFromHome(shelfId){
+  const run = ()=>{
+    const target = Array.prototype.find.call(document.querySelectorAll("#elevation .furniture"), el => el.dataset.shelfId === shelfId);
+    if (!target) return;
+    // Défilement horizontal de la vue de face (les étagères peuvent dépasser à droite)
+    const scroller = target.closest(".elevation-scroll");
+    if (scroller && scroller.scrollTo){
+      const left = Math.max(0, target.offsetLeft - Math.max(0, (scroller.clientWidth - target.offsetWidth) / 2));
+      try{ scroller.scrollTo({ left: left, behavior: "smooth" }); }catch(e){ scroller.scrollLeft = left; }
+    }
+    // Défilement vertical de la page pour amener l'étagère au centre de l'écran
+    try{
+      const rect = target.getBoundingClientRect();
+      const top = Math.max(0, rect.top + window.pageYOffset - Math.max(72, (window.innerHeight - rect.height) / 2));
+      window.scrollTo({ top: top, behavior: "smooth" });
+    }catch(e){}
+    target.classList.remove("shelf-focus");
+    void target.offsetWidth; // relance l'animation si on reclique très vite sur la même étagère
+    target.classList.add("shelf-focus");
+    const reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    clearTimeout(shelfFocusTimer);
+    shelfFocusTimer = setTimeout(()=>{ target.classList.remove("shelf-focus"); shelfFocusTimer = null; }, reduce ? 2600 : 2200);
+  };
+  if (window.requestAnimationFrame) requestAnimationFrame(()=> requestAnimationFrame(run));
+  else setTimeout(run, 60);
+}
+// Panneau flottant : dès qu'une case est cochée, il liste les vins et les actions sur la sélection
+function renderPlanActionBar(){
+  const box = $("#planAction"); if (!box) return;
+  const cells = syncCellSelection();
+  if (!cells.length){ box.hidden = true; box.innerHTML = ""; return; }
+  const keepSearch = !!(document.activeElement && document.activeElement.id === "cellWineSearch");
+  const shelfIds = {};
+  let filled = 0;
+  cells.forEach(c=>{
+    shelfIds[c.shelfId] = true;
+    const sh = state.plan.shelves.find(x=>x.id === c.shelfId);
+    if (sh && sh.slot_wine_ids[c.idx]) filled++;
+  });
+  const n = cells.length, shelfCount = Object.keys(shelfIds).length;
+  const title = plural(n, "case sélectionnée", "cases sélectionnées");
+  let sub = 'Choisissez un vin : il remplira ' + (shelfCount > 1 ? 'les ' + n + ' cases, réparties sur ' + plural(shelfCount, "étagère") : (n > 1 ? 'les ' + n + ' cases' : 'la case')) + '.';
+  if (filled) sub += ' Les cases déjà remplies seront remplacées.';
+  box.innerHTML = '<span class="cell-action-live" id="planActionLive" role="status" aria-live="polite">' + esc(title) + '.</span>'
+    + '<div class="ca-head"><span class="ca-ico" aria-hidden="true">☑️</span><div class="ca-head-txt"><b id="planActionCount">' + esc(title) + '</b><span>' + esc(sub) + '</span></div><button type="button" class="ca-x" data-ca-deselect aria-label="Tout désélectionner" title="Tout désélectionner">✕</button></div>'
+    + '<div class="ca-body">'
+    +   '<div class="ca-tools"><button type="button" class="ca-tool ca-tool-danger" data-ca-empty' + (filled ? '' : ' disabled') + '>🗑️ Vider les cases sélectionnées</button><button type="button" class="ca-tool" data-ca-deselect>✕ Tout désélectionner</button></div>'
+    +   '<label class="ca-search" for="cellWineSearch"><span aria-hidden="true">🔎</span><input id="cellWineSearch" type="search" placeholder="Rechercher un vin (nom, producteur, région…)" autocomplete="off" value="' + esc(cellWineQuery) + '"></label>'
+    +   '<div id="cellWineChoices" class="ca-choices"></div>'
+    + '</div>';
+  box.hidden = false;
+  renderPlanWineChoices();
+  if (keepSearch){ const inp = $("#cellWineSearch"); if (inp){ inp.focus(); try{ inp.setSelectionRange(inp.value.length, inp.value.length); }catch(e){} } }
+}
+// Remplit toutes les cases sélectionnées avec le vin choisi, en une seule sauvegarde
+async function applyWineToSelectedCells(wineId){
+  if (planBusy) return;
+  const w = state.wines.find(x => Number(x.id) === Number(wineId)); if (!w) return;
+  const cells = syncCellSelection().slice();
+  if (!cells.length) return;
+  const previous = cells.map(c=>{
+    const sh = state.plan.shelves.find(x=>x.id === c.shelfId);
+    return sh ? (sh.slot_wine_ids[c.idx] || null) : null;
+  });
+  cells.forEach(c=>{
+    const sh = state.plan.shelves.find(x=>x.id === c.shelfId);
+    if (sh) sh.slot_wine_ids[c.idx] = w.id;
+  });
+  planBusy = true;
+  const ok = await persistPlan(null);
+  planBusy = false;
+  if (!ok){
+    cells.forEach((c, i)=>{
+      const sh = state.plan.shelves.find(x=>x.id === c.shelfId);
+      if (sh) sh.slot_wine_ids[c.idx] = previous[i];
+    });
+    refreshCellSelectionUI({ panels: true });
+    return;
+  }
+  const n = cells.length;
+  clearCellSelection(false);
+  renderPlan();
+  toast(n + " case" + (n > 1 ? "s" : "") + " remplie" + (n > 1 ? "s" : "") + " avec " + w.name + (w.vintage ? " " + w.vintage : ""));
+}
+// Vide uniquement les cases remplies parmi les cases sélectionnées, puis efface la sélection
+async function emptySelectedCells(){
+  if (planBusy) return;
+  const cells = syncCellSelection().slice();
+  if (!cells.length) return;
+  const toClear = cells.filter(c=>{
+    const sh = state.plan.shelves.find(x=>x.id === c.shelfId);
+    return !!(sh && sh.slot_wine_ids[c.idx]);
+  });
+  if (!toClear.length){ toast("Les cases sélectionnées sont déjà vides"); return; }
+  planBusy = true;
+  toClear.forEach(c=>{
+    const sh = state.plan.shelves.find(x=>x.id === c.shelfId);
+    if (sh) sh.slot_wine_ids[c.idx] = null;
+  });
+  const ok = await persistPlan(null);
+  planBusy = false;
+  if (!ok){
+    await loadState();
+    return;
+  }
+  const n = toClear.length;
+  clearCellSelection(false);
+  renderPlan();
+  toast(n + " case" + (n > 1 ? "s" : "") + " vidée" + (n > 1 ? "s" : ""));
 }
 
 // ============ ÉTAT GÉNÉRAL DU PLAN ============
@@ -2253,8 +2535,10 @@ function renderPlan(){
   renderShelfEditor();
   renderPlanLegendHomeMini();
   renderLocateBanner();
+  renderPlanActionBar();
   const sum = $("#planSummary");
-  if (sum) sum.textContent = (state.plan.shelves||[]).length + " étagère(s) • " + (state.plan.walls||[]).length + " mur(s) ajouté(s) • " + allPlacedWineIds().size + " vin(s) rangé(s)";
+  const placedCount = (state.plan.shelves || []).reduce((a, sh) => a + shelfFilledCount(sh), 0);
+  if (sum) sum.textContent = (state.plan.shelves||[]).length + " étagère(s) • " + placedCount + " bouteille(s) rangée(s) • " + allPlacedWineIds().size + " vin(s) différent(s) • " + (state.plan.walls||[]).length + " mur(s) ajouté(s)";
 }
 async function persistPlan(msg){
   try{
@@ -2263,46 +2547,87 @@ async function persistPlan(msg){
     planDirty = false;
     await loadState();
     if (msg) toast(msg);
-  }catch(e){ toast(e.message, true); }
+    return true;
+  }catch(e){ toast(e.message, true); return false; }
 }
 function renderPlanLegendHomeMini(){
   const leg = $("#planLegend");
   if (leg){
-    const placed = allPlacedWineIds();
     leg.innerHTML = state.wines.map(w=>{
-      let loc = null;
-      (state.plan.shelves||[]).forEach(sh=> (sh.slot_wine_ids||[]).forEach((id,i)=>{ if(id===w.id) loc = shelfLocationLabel(sh, i); }));
-      return '<div class="legend-row"><span>🍷 ' + esc(w.name) + ' ' + w.vintage + '</span><b>' + (loc ? "📍 " + esc(loc) : '<span class="muted">non rangé</span>') + '</b></div>';
+      const locs = winePlacements(w.id);
+      const multi = locs.length > 1 ? '<span class="legend-count" title="' + esc(locs.map(l=>l.full).join(" ; ")) + '">' + locs.length + ' emplacements</span>' : '';
+      return '<div class="legend-row"><span>🍷 ' + esc(w.name) + ' ' + esc(String(w.vintage || "")) + '</span><b>' + (locs.length ? '📍 ' + multi + esc(locs[0].label) : '<span class="muted">non rangé</span>') + '</b></div>';
     }).join("") || '<p class="hint">Aucun vin pour le moment.</p>';
   }
   const home = $("#homePlan");
   if (home && state.plan){
-    home.className = "mini-cave";
+    const shelves = state.plan.shelves || [];
+    home.className = "mini-cave" + (shelves.length ? "" : " is-empty");
     home.innerHTML = "";
-    ["north","east","south","west"].forEach(id=>{ const w = document.createElement("div"); w.className = "mc-wall " + id; home.appendChild(w); });
-    (state.plan.shelves||[]).forEach(sh=>{
-      const vert = shelfAxis(sh) === "vertical";
-      const bar = document.createElement("div");
-      bar.className = "mc-shelf" + (locateWineId !== null && sh.id === locateShelfId ? " located" : "");
-      bar.title = sh.label + " — " + shelfKindText(sh) + " · " + sh.tiers + " étage(s) × " + sh.slots + " place(s)";
-      bar.style.left = sh.x + "%"; bar.style.top = sh.y + "%";
-      if (vert){ bar.style.width = "8px"; bar.style.height = sh.length + "%"; }
-      else { bar.style.width = sh.length + "%"; bar.style.height = "8px"; }
-      home.appendChild(bar);
-      (sh.slot_wine_ids||[]).forEach((wid,i)=>{
-        if(!wid) return;
-        const w = state.wines.find(x=>x.id===wid); if(!w) return;
-        const dot = document.createElement("div"); dot.title = w.name + " " + w.vintage;
-        dot.className = "mc-dot" + (w.id === locateWineId ? " located" : "");
-        dot.style.background = colorHex(w.color);
-        const per = sh.slots > 1 ? ((i % sh.slots) / (sh.slots - 1)) : 0.5;
-        if (vert){ dot.style.left = "clamp(6px, calc(" + sh.x + "% + 12px), calc(100% - 16px))"; dot.style.top = "clamp(6px, calc(" + sh.y + "% + " + (per*sh.length) + "% - 5px), calc(100% - 16px))"; }
-        else { dot.style.left = "clamp(6px, calc(" + sh.x + "% + " + (per*sh.length) + "% - 5px), calc(100% - 16px))"; dot.style.top = "clamp(6px, calc(" + sh.y + "% - 14px), calc(100% - 16px))"; }
-        home.appendChild(dot);
+    home.setAttribute("role", "group");
+    home.setAttribute("aria-label", "Aperçu cliquable de la cave : cliquez une étagère pour voir ses vins, une pastille pour ouvrir la fiche d’un vin");
+    if (!shelves.length){
+      home.innerHTML = '<div class="mc-empty"><span class="mc-empty-ico" aria-hidden="true">🍾</span><b>Cave vide</b><span class="hint">Ouvrez le plan pour ajouter vos premières étagères et y ranger vos vins.</span><span class="mc-empty-cta">Dessiner ma cave →</span></div>';
+    } else {
+      ["north","east","south","west"].forEach(id=>{ const w = document.createElement("div"); w.className = "mc-wall " + id; home.appendChild(w); });
+      // 1) les étagères (boutons) ; 2) les pastilles des vins, ajoutées après pour rester cliquables au-dessus
+      shelves.forEach(sh=>{
+        const vert = shelfAxis(sh) === "vertical";
+        const bar = document.createElement("button"); bar.type = "button";
+        const filled = shelfFilledCount(sh), cap = shelfCapacity(sh);
+        bar.className = "mc-shelf " + (vert ? "vertical" : "horizontal") + (locateWineId !== null && shelfHasWine(sh, locateWineId) ? " located" : "");
+        bar.dataset.shelfId = sh.id;
+        bar.title = "Voir l’étagère « " + sh.label + " » et ses vins — " + shelfKindText(sh) + " · " + filled + "/" + cap + " bouteille(s)";
+        bar.setAttribute("aria-label", "Voir l’étagère " + sh.label + " et ses vins (" + filled + " sur " + cap + " places)");
+        bar.style.left = sh.x + "%"; bar.style.top = sh.y + "%";
+        if (vert){ bar.style.width = "8px"; bar.style.height = sh.length + "%"; }
+        else { bar.style.width = sh.length + "%"; bar.style.height = "8px"; }
+        home.appendChild(bar);
       });
-    });
-    if (!(state.plan.shelves||[]).length) home.innerHTML = '<p class="hint mc-empty">Cave vide — ouvrez le plan pour dessiner vos étagères.</p>';
-    home.onclick = ()=> setTab("plan");
+      shelves.forEach(sh=>{
+        const vert = shelfAxis(sh) === "vertical";
+        (sh.slot_wine_ids||[]).forEach((wid,i)=>{
+          if(!wid) return;
+          const w = state.wines.find(x=>Number(x.id)===Number(wid)); if(!w) return;
+          const dot = document.createElement("button"); dot.type = "button";
+          dot.className = "mc-dot" + (locateWineId !== null && Number(w.id) === Number(locateWineId) ? " located" : "");
+          dot.dataset.wineId = String(w.id);
+          dot.title = w.name + " " + (w.vintage || "") + " — voir la fiche du vin";
+          dot.setAttribute("aria-label", "Voir la fiche de " + w.name + (w.vintage ? " " + w.vintage : ""));
+          dot.style.background = colorHex(w.color);
+          const per = sh.slots > 1 ? ((i % sh.slots) / (sh.slots - 1)) : 0.5;
+          if (vert){ dot.style.left = "clamp(6px, calc(" + sh.x + "% + 12px), calc(100% - 16px))"; dot.style.top = "clamp(6px, calc(" + sh.y + "% + " + (per*sh.length) + "% - 5px), calc(100% - 16px))"; }
+          else { dot.style.left = "clamp(6px, calc(" + sh.x + "% + " + (per*sh.length) + "% - 5px), calc(100% - 16px))"; dot.style.top = "clamp(6px, calc(" + sh.y + "% - 14px), calc(100% - 16px))"; }
+          home.appendChild(dot);
+        });
+      });
+    }
+    // Légende sous le mini-plan : repère « étagère » + couleurs réellement présentes
+    const homeLeg = $("#homePlanLegend");
+    if (homeLeg){
+      const colors = [];
+      shelves.forEach(sh=> (sh.slot_wine_ids||[]).forEach(wid=>{
+        if (!wid) return;
+        const w = state.wines.find(x=>Number(x.id)===Number(wid)); if (!w) return;
+        const c = w.color || "Autre";
+        if (colors.indexOf(c) < 0) colors.push(c);
+      }));
+      homeLeg.innerHTML = shelves.length
+        ? '<span><i class="mc-legend-bar" aria-hidden="true"></i> Étagère</span>' + colors.map(c=>'<span><i class="mc-legend-dot" style="background:' + colorHex(c) + '" aria-hidden="true"></i> ' + esc(c) + '</span>').join("")
+        : "";
+    }
+    home.onclick = (ev)=>{
+      const dot = ev.target.closest ? ev.target.closest(".mc-dot") : null;
+      if (dot && home.contains(dot)){ const wid = Number(dot.dataset.wineId); if (wid) openWineSheet(wid); return; }
+      const shelfBtn = ev.target.closest ? ev.target.closest(".mc-shelf") : null;
+      if (shelfBtn && home.contains(shelfBtn)){ openShelfFromHome(shelfBtn.dataset.shelfId); return; }
+      setTab("plan");
+    };
+    home.onkeydown = (ev)=>{
+      if (ev.target !== home) return;
+      if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); setTab("plan"); }
+    };
+    home.tabIndex = 0;
   }
 }
 // Liste « Mes étagères et leur contenu » : chaque ligne sélectionne l'étagère dans le plan.
@@ -2311,7 +2636,7 @@ function renderShelfIndex(){
   const shelves = state.plan.shelves || [];
   if (!shelves.length){ box.innerHTML = '<p class="hint">Aucune étagère pour le moment.</p>'; return; }
   box.innerHTML = shelves.map(sh=>{
-    const wines = shelfPlacedWines(sh);
+    const wines = shelfPlacedWines(sh), groups = groupWineList(wines);
     const filled = shelfFilledCount(sh), cap = shelfCapacity(sh);
     const kind = (sh.kind || "").trim(), sum = shelfColorSummary(sh);
     const wall = sh.wall_id ? wallName(sh.wall_id) : "Îlot libre";
@@ -2319,7 +2644,7 @@ function renderShelfIndex(){
       + '<span class="si-top"><b>🏷️ ' + esc(sh.label) + '</b><span class="si-fill' + (filled >= cap ? " full" : "") + '" title="Bouteilles rangées / places">' + filled + '/' + cap + '</span></span>'
       + '<span class="si-kind">' + (kind ? esc(kind) : '<span class="muted">type non précisé</span>') + (sum ? ' · ' + esc(sum) : "") + '</span>'
       + '<span class="si-meta">🧱 ' + esc(wall) + ' · ' + sh.tiers + ' ét. × ' + sh.slots + ' place(s)' + (wines.length ? '' : ' · <span class="muted">vide</span>') + '</span>'
-      + (wines.length ? '<span class="si-wines">🍷 ' + wines.map(w=>'<span class="si-wine"><i style="background:' + colorHex(w.color) + '"></i>' + esc(w.name) + ' <small>' + esc(String(w.vintage || "")) + '</small></span>').join("") + '</span>' : "")
+      + (groups.length ? '<span class="si-wines">🍷 ' + groups.map(g=>{ const w = g.wine; return '<span class="si-wine"><i style="background:' + colorHex(w.color) + '"></i>' + esc(w.name) + ' <small>' + esc(String(w.vintage || "")) + '</small>' + (g.count > 1 ? ' <span class="si-qty" title="' + g.count + ' emplacements de ce vin dans l’étagère">×' + g.count + '</span>' : '') + '</span>'; }).join("") + '</span>' : "")
       + '</button>';
   }).join("");
   $$("#shelfIndex .shelf-index-row").forEach(btn=>{ btn.onclick = ()=>{
@@ -2361,7 +2686,7 @@ function renderShelfEditor(){
   }
   const wallOptions = '<option value=""' + (sh.wall_id ? "" : " selected") + '>🏝️ Îlot libre (au centre)</option>'
     + allWalls().map(w=>'<option value="' + esc(w.id) + '"' + (sh.wall_id === w.id ? " selected" : "") + '>' + (w.builtin ? "🧱 " : "🧱 ") + esc(w.label) + (w.builtin ? "" : " (ajouté)") + '</option>').join("");
-  const placedWines = shelfPlacedWines(sh);
+  const placedWines = shelfPlacedWines(sh), placedGroups = groupWineList(placedWines);
   const colorSum = shelfColorSummary(sh);
   const kindChips = ["Rouges","Blancs","Rosés","Pétillants","Mixtes","Champagnes"];
   box.innerHTML = '<div class="shelf-editor-card"><h4>⚙️ ' + esc(sh.label) + '</h4>'
@@ -2369,7 +2694,7 @@ function renderShelfEditor(){
     + '<label class="field"><span>Type de vins <small>(facultatif)</small></span><input type="text" id="shKind" list="shelfKindList" maxlength="40" placeholder="Ex. Rouges de garde, Champagne, À boire vite…" value="' + esc(sh.kind || "").replace(/"/g,"&quot;") + '"></label>'
     + '<div class="kind-chips" id="shKindChips" role="group" aria-label="Types de vins proposés">' + kindChips.map(k=>'<button type="button" class="kind-chip' + ((sh.kind || "") === k ? " on" : "") + '" data-kind="' + k + '">' + k + '</button>').join("") + '</div>'
     + '<p class="hint kind-hint">Ce que contient l’étagère aujourd’hui : <b>' + (colorSum ? esc(colorSum) : "vide") + '</b>. Le type choisi et les couleurs réellement rangées s’affichent sur l’étagère (vue de dessus et vue de face).</p>'
-    + (placedWines.length ? '<div class="shelf-wines-line">🍷 ' + placedWines.map(w=>'<span>' + esc(w.name) + ' <small>' + esc(String(w.vintage || "")) + '</small></span>').join(", ") + '</div>' : "")
+    + (placedGroups.length ? '<div class="shelf-wines-line">🍷 ' + placedGroups.map(g=>{ const w = g.wine; return '<span>' + esc(w.name) + ' <small>' + esc(String(w.vintage || "")) + '</small>' + (g.count > 1 ? ' <span class="sw-qty" title="' + g.count + ' emplacements de ce vin dans l’étagère">×' + g.count + '</span>' : '') + '</span>'; }).join(", ") + '</div>' : "")
     + '<label class="field"><span>Adossée au mur</span><select id="shWall">' + wallOptions + '</select></label>'
     + '<div class="tiers-row"><div><b>Étages</b><span class="hint">1 à 8 niveaux</span></div><div class="stepper"><button type="button" class="step-btn" id="shTiersMinus" aria-label="Un étage de moins">−</button><input type="number" id="shTiers" min="1" max="8" value="' + sh.tiers + '"><button type="button" class="step-btn" id="shTiersPlus" aria-label="Un étage de plus">＋</button></div></div>'
     + '<div class="tiers-row"><div><b>Places par étage</b><span class="hint">1 à 12 emplacements</span></div><div class="stepper"><button type="button" class="step-btn" id="shSlotsMinus" aria-label="Une place de moins">−</button><input type="number" id="shSlots" min="1" max="12" value="' + sh.slots + '"><button type="button" class="step-btn" id="shSlotsPlus" aria-label="Une place de plus">＋</button></div></div>'
@@ -2467,8 +2792,36 @@ function bindPlanButtons(){
   const b4 = $("#clearPlanBtn"); if (b4) b4.onclick = async ()=>{
     if (!confirm("Tout effacer du plan ? Les étagères, murs ajoutés et rangements seront supprimés (les vins restent en stock).")) return;
     state.plan.shelves = []; state.plan.walls = []; selectedShelfId = null; selectedWallId = null; activeWall = "north";
+    selectedCells = []; cellSelectionAnchor = null; cellWineQuery = "";
     await persistPlan("Plan vidé — à vous de dessiner ! 🗺️");
   };
+  // Panneau de sélection des cases : un clic sur le vin l'applique, les outils vident ou désélectionnent
+  const act = $("#planAction");
+  if (act){
+    act.addEventListener("click", (ev)=>{
+      const t = ev.target;
+      const des = t.closest ? t.closest("[data-ca-deselect]") : null;
+      if (des && act.contains(des)){ if (!planBusy) clearCellSelection(); return; }
+      const emp = t.closest ? t.closest("[data-ca-empty]") : null;
+      if (emp && act.contains(emp)){ if (!emp.disabled) emptySelectedCells(); return; }
+      const wb = t.closest ? t.closest("[data-ca-wine]") : null;
+      if (wb && act.contains(wb) && !planBusy) applyWineToSelectedCells(Number(wb.dataset.caWine));
+    });
+    act.addEventListener("input", (ev)=>{
+      if (ev.target && ev.target.id === "cellWineSearch"){
+        cellWineQuery = ev.target.value || "";
+        renderPlanWineChoices();
+      }
+    });
+    act.addEventListener("keydown", (ev)=>{
+      if (!ev.target || ev.target.id !== "cellWineSearch") return;
+      if (ev.key === "Escape"){
+        ev.preventDefault(); ev.stopPropagation();
+        if (ev.target.value){ ev.target.value = ""; cellWineQuery = ""; renderPlanWineChoices(); }
+        else clearCellSelection();
+      }
+    });
+  }
   const pn = $("#planName");
   if (pn) pn.addEventListener("change", async ()=>{ state.plan.name = pn.value.trim() || "Ma cave"; await persistPlan("Nom de la cave mis à jour ✓"); });
 }
@@ -3194,7 +3547,7 @@ const TOUR_STEPS = [
   { ico: "🧺", kicker: "Étape 2 · Accueil", title: "Tuiles, garde et mini-plan", tab: "home", target: "#quickTiles",
     html: '<ul><li><span class="ti">🔢</span><span>Les <b>quatre tuiles</b> (à boire vite, prêts à boire, à noter, hors stock) filtrent le Stock d’un simple clic.</span></li>'
       + '<li><span class="ti">🎨</span><span>« Votre cave en un coup d’œil » montre la <b>répartition par couleur</b> et la <b>fenêtre de garde</b>.</span></li>'
-      + '<li><span class="ti">🗺️</span><span>Le <b>mini-plan</b> situe vos bouteilles dans la cave.</span></li></ul>' },
+      + '<li><span class="ti">🗺️</span><span>Le <b>mini-plan</b> est cliquable : une <b>étagère</b> ouvre directement l’étagère dans le plan, une <b>pastille</b> ouvre la fiche du vin.</span></li></ul>' },
   { ico: "🍾", kicker: "Étape 3 · Stock", title: "En stock ou hors stock", tab: "stock", target: "#stockTabs",
     html: '<ul><li><span class="ti">🗂️</span><span>Deux onglets : <b>En stock</b> (bouteilles restantes) et <b>Hors stock</b> (vins épuisés, déjà goûtés).</span></li>'
       + '<li><span class="ti">🔎</span><span>Recherchez par nom, région ou cépage, filtrez par couleur, triez par urgence ou affichez seulement les vins <b>« Reste à noter »</b>.</span></li>'
@@ -3215,7 +3568,7 @@ const TOUR_STEPS = [
   { ico: "🗺️", kicker: "Étape 7 · Plan de cave", title: "Où est chaque bouteille ?", tab: "plan", target: "#tab-plan .editor-toolbar",
     html: '<ul><li><span class="ti">➕</span><span>Ajoutez des <b>étagères</b>, des <b>îlots centraux</b> et des <b>murs</b> ; déplacez-les à la souris ou au doigt.</span></li>'
       + '<li><span class="ti">🔳</span><span>La <b>vue de dessus</b> montre la pièce entière, la <b>vue de face</b> montre les étages et les places.</span></li>'
-      + '<li><span class="ti">🍷</span><span>Choisissez un « <b>Vin à placer</b> », puis cliquez un emplacement dans la vue de face pour le ranger.</span></li></ul>' },
+      + '<li><span class="ti">🍷</span><span>Cliquez une ou plusieurs <b>cases</b> dans la vue de face (Maj+clic pour une plage, ☑ pour toute l’étagère), puis choisissez le vin dans le panneau qui s’ouvre : il remplit toutes les cases cochées.</span></li></ul>' },
   { ico: "🧭", kicker: "Étape 8 · Envies", title: "Selon mes envies", tab: "home", target: ".wish-card",
     html: '<ul><li><span class="ti">❓</span><span>Répondez à quatre questions : <b>couleur</b>, <b>arômes</b>, <b>style</b> et <b>accord</b> avec un plat.</span></li>'
       + '<li><span class="ti">🎯</span><span>Wine Manager classe vos <b>vins déjà notés</b> et affiche le meilleur choix avec un <b>% de correspondance</b>.</span></li></ul>',

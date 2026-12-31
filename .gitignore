@@ -5,3 +5,6 @@ wine_manager_data.json
 /photos/
 build.log
 .DS_Store
+
+# Version mobile statique générée par wm-tools/build-mobile.js
+dist-mobile/

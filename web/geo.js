@@ -1,7 +1,3 @@
-// ============================================================================
-// geo.js — Régions du monde, AOC et carte d'origine (World → Pays → Région)
-// Données : window.WM_GEO (geo-data.js), window.WM_GEO_MAPS + window.WM_GEO_SUBS (geo-maps.js)
-// ============================================================================
 (function(){
   "use strict";
   const RAW = window.WM_GEO || { countries: [] };
@@ -165,13 +161,18 @@
   }
 
   // ---------- Carte d'origine (modale #originModal) ----------
-  // Carte d'un pays = contour SVG + une zone SVG par région viticole (découpée par le contour).
-  // Mode « vin » (ouvert depuis le stock) : seule la région / l'AOC du vin est proposée ;
-  // l'exploration libre de toutes les régions reste accessible par un bouton dédié.
-  const MAP_STATE = { open: false, level: "world", zoom: "world", countryId: "", regionId: "", aoc: "", zone: "", wineName: "", wine: null, wineAoc: "", wineMode: false, explore: false, onPick: null };
+  // Monde : vrais tracés des pays (simplemaps). Pays : découpage administratif réel (admin-1)
+  // en fond, régions viticoles en pastilles. Niveau région : sous-régions schématiques ou liste d'AOC.
+  // Mode « vin » (ouvert depuis le stock) : seule la zone du vin est mise en avant ;
+  // l'exploration libre de toutes les zones reste accessible par un bouton dédié.
+  const MAP_STATE = { open: false, level: "world", zoom: "world", countryId: "", regionId: "", adminId: "", aoc: "", zone: "", wineName: "", wine: null, wineAoc: "", wineRegionId: "", wineMode: false, explore: false, onPick: null };
+  const WORLD = MAPS.world || { vb: "0 12 1000 400", land: "", byId: {}, center: {} };
+  const ADMIN = MAPS.admin || {};
+  const REGPOS = MAPS.regPos || {};
   const EUROPE_SMALL = ["belgique","luxembourg","suisse","autriche","slovenie","croatie","slovaquie","tchequie","hongrie","moldavie","serbie","macedoine","montenegro","liban","israel","chypre","georgie"];
+  const EUROPE_IDS = ["france","italie","espagne","portugal","allemagne","autriche","suisse","belgique","luxembourg","royaume-uni","grece","hongrie","roumanie","bulgarie","croatie","slovenie","slovaquie","tchequie","moldavie","serbie","macedoine","ukraine","montenegro","chypre"];
+  const EUROPE_NEAR = ["liban","israel","turquie","maroc","tunisie","georgie"];
   const SEP = '<span class="geo-sep">›</span>';
-  function isEurope(c){ const p = MAPS.world.center[c.id]; return p && p[0] > 470 && p[0] < 610 && p[1] > 80 && p[1] < 150; }
   function blobPath(cx, cy, rx, ry, seed){
     const n = 10, pts = [];
     for (let i = 0; i < n; i++){
@@ -188,12 +189,27 @@
     }
     return d + "Z";
   }
-  function hash(s){ let h = 0; for (let i = 0; i < s.length; i++){ h = (h * 31 + s.charCodeAt(i)) | 0; } return Math.abs(h % 97) / 10; }
+  function hash(s){ let h = 0; for (let i = 0; i < s.length; i++){ h = (h * 31 + s.charCodeAt(i)) | 0; } return Math.abs(h % 97) / 100; }
+
+  // ---------- Découpage admin-1 (zones des pays) ----------
+  function adminOf(countryId){ return ADMIN[countryId] || null; }
+  function unitsOf(countryId){ const ad = adminOf(countryId); return ad && ad.units ? ad.units : []; }
+  const UNIT_INDEX = {};
+  function regionUnits(countryId, regionId){
+    let m = UNIT_INDEX[countryId];
+    if (!m){
+      m = {};
+      unitsOf(countryId).forEach(function(u){ (u.regions || []).forEach(function(rid){ (m[rid] = m[rid] || []).push(u); }); });
+      UNIT_INDEX[countryId] = m;
+    }
+    return m[regionId] || [];
+  }
+  function hasRegion(countryId, regionId){ return regionUnits(countryId, regionId).length > 0; }
+  function regPosOf(countryId, regionId){ const m = REGPOS[countryId]; const p = m && m[regionId]; return p && p.length === 2 ? p : null; }
+  function vbSize(vb){ const p = String(vb || "").trim().split(/[\s,]+/); return { w: parseFloat(p[2]) || 1000, h: parseFloat(p[3]) || 1000 }; }
 
   function curCountry(){ return idx.byId[MAP_STATE.countryId] || null; }
   function curRegion(){ return idx.regionByKey[MAP_STATE.countryId + ":" + MAP_STATE.regionId] || null; }
-  function cellsOf(countryId){ return (MAPS.regions && MAPS.regions[countryId]) || {}; }
-  function hasCell(countryId, regionId){ return !!cellsOf(countryId)[regionId]; }
   function isWineFocus(){ return !!MAP_STATE.wineMode && !MAP_STATE.explore; }
   function focusRegion(){ return isWineFocus() && MAP_STATE.regionId ? curRegion() : null; }
   function zoneMatch(z, aocNorm){
@@ -208,7 +224,8 @@
   }
   function wineLevel(){
     if (!MAP_STATE.countryId) return "world";
-    if (MAP_STATE.regionId && !hasCell(MAP_STATE.countryId, MAP_STATE.regionId)) return "region";
+    // région sans zone cartographiée (ajout perso, donnée manquante) : on ouvre directement le niveau région
+    if (MAP_STATE.regionId && !hasRegion(MAP_STATE.countryId, MAP_STATE.regionId)) return "region";
     return "country";
   }
 
@@ -216,6 +233,7 @@
     opts = opts || {};
     const o = resolveOrigin(origin || {});
     MAP_STATE.countryId = o.country ? o.country.id : ""; MAP_STATE.regionId = o.region ? o.region.id : "";
+    MAP_STATE.wineRegionId = MAP_STATE.regionId; MAP_STATE.adminId = "";
     MAP_STATE.aoc = o.aoc || ""; MAP_STATE.wineAoc = o.aoc || "";
     MAP_STATE.wineName = opts.wineName || (origin && origin.name) || ""; MAP_STATE.wine = origin && origin.name ? origin : null;
     MAP_STATE.onPick = opts.onPick || null; MAP_STATE.zoom = "world"; MAP_STATE.zone = "";
@@ -233,23 +251,37 @@
     MAP_STATE.open = false; if (!document.querySelector(".fiche-modal:not([hidden]), .web-modal:not([hidden]), .wish-modal:not([hidden])")) document.body.classList.remove("no-scroll");
   }
   function goto(level, countryId, regionId, zone){
-    if (level === "world"){ MAP_STATE.level = "world"; MAP_STATE.countryId = ""; MAP_STATE.regionId = ""; MAP_STATE.zone = ""; }
-    else if (level === "country"){ MAP_STATE.level = "country"; MAP_STATE.countryId = countryId || MAP_STATE.countryId; MAP_STATE.regionId = ""; MAP_STATE.zone = ""; }
-    else if (level === "region"){ MAP_STATE.level = "region"; MAP_STATE.regionId = regionId || MAP_STATE.regionId; MAP_STATE.zone = zone || ""; }
+    if (level === "world"){ MAP_STATE.level = "world"; MAP_STATE.countryId = ""; MAP_STATE.regionId = ""; MAP_STATE.adminId = ""; MAP_STATE.zone = ""; }
+    else if (level === "country"){
+      const cid = countryId || MAP_STATE.countryId;
+      if (cid !== MAP_STATE.countryId) MAP_STATE.adminId = "";
+      MAP_STATE.level = "country"; MAP_STATE.countryId = cid; MAP_STATE.zone = "";
+      if (isWineFocus()){ MAP_STATE.regionId = MAP_STATE.wineRegionId || ""; if (MAP_STATE.wineAoc) MAP_STATE.aoc = MAP_STATE.wineAoc; }
+      else MAP_STATE.regionId = "";
+    }
+    else if (level === "region"){
+      MAP_STATE.level = "region"; MAP_STATE.regionId = regionId || MAP_STATE.regionId || (isWineFocus() ? MAP_STATE.wineRegionId : "") || MAP_STATE.regionId; MAP_STATE.zone = zone || "";
+    }
     renderOrigin();
   }
-  // Quitte le focus « vin » pour explorer toutes les régions du pays
+  // Quitte le focus « vin » pour explorer toutes les zones du pays
   function exploreAll(){
     if (!MAP_STATE.wineMode) return;
-    MAP_STATE.explore = true; MAP_STATE.regionId = ""; MAP_STATE.zone = "";
+    MAP_STATE.explore = true; MAP_STATE.regionId = ""; MAP_STATE.zone = ""; MAP_STATE.adminId = "";
     MAP_STATE.level = MAP_STATE.countryId ? "country" : "world";
     renderOrigin();
   }
-  // Revient sur la région / l'AOC du vin
+  // Revient sur la zone / l'AOC du vin
   function returnToWine(){
     if (!MAP_STATE.wineMode) return;
-    MAP_STATE.explore = false; MAP_STATE.aoc = MAP_STATE.wineAoc; MAP_STATE.zone = "";
+    MAP_STATE.explore = false; MAP_STATE.aoc = MAP_STATE.wineAoc; MAP_STATE.zone = ""; MAP_STATE.adminId = "";
+    MAP_STATE.regionId = MAP_STATE.wineRegionId || "";
     MAP_STATE.level = wineLevel();
+    renderOrigin();
+  }
+  // Exploration : sélectionne une zone (unité admin-1) ; un second clic la désélectionne
+  function selectAdmin(id){
+    MAP_STATE.adminId = (MAP_STATE.adminId === id) ? "" : (id || "");
     renderOrigin();
   }
   function pickOrigin(){
@@ -265,7 +297,7 @@
     const co = curCountry(), rg = curRegion();
     let h = "";
     if (isWineFocus()){
-      h += '<button type="button" class="geo-crumb geo-crumb-anchor" data-geo-focus="1" title="Revenir à la région de ce vin">🍷 ' + esc(MAP_STATE.wineName || "Mon vin") + '</button>';
+      h += '<button type="button" class="geo-crumb geo-crumb-anchor" data-geo-focus="1" title="Revenir à la zone de ce vin">🍷 ' + esc(MAP_STATE.wineName || "Mon vin") + '</button>';
       if (co) h += SEP + '<button type="button" class="geo-crumb' + (MAP_STATE.level === "region" ? "" : " on") + '" data-geo-level="country">' + esc(co.name) + '</button>';
       if (co && rg && MAP_STATE.level === "region") h += SEP + '<button type="button" class="geo-crumb on" data-geo-level="region">' + esc(rg.name) + '</button>';
       if (MAP_STATE.aoc) h += SEP + '<span class="geo-crumb-cur">' + esc(MAP_STATE.aoc) + '</span>';
@@ -273,77 +305,197 @@
     }
     h += '<button type="button" class="geo-crumb' + (MAP_STATE.level === "world" ? " on" : "") + '" data-geo-level="world">🌍 Monde</button>';
     if (co || MAP_STATE.level !== "world") h += SEP + '<button type="button" class="geo-crumb' + (MAP_STATE.level === "country" ? " on" : "") + '" data-geo-level="country">' + esc(co ? co.name : "Pays") + '</button>';
+    const su = (co && MAP_STATE.adminId && MAP_STATE.level !== "world") ? unitsOf(co.id).filter(function(u){ return u.id === MAP_STATE.adminId; })[0] || null : null;
+    if (su) h += SEP + '<span class="geo-crumb geo-crumb-unit' + (MAP_STATE.level === "country" && !rg ? " on" : "") + '">' + esc(su.name) + '</span>';
     if (rg) h += SEP + '<button type="button" class="geo-crumb' + (MAP_STATE.level === "region" && !MAP_STATE.zone ? " on" : "") + '" data-geo-level="region">' + esc(rg.name) + '</button>';
     if (rg && MAP_STATE.aoc) h += SEP + '<span class="geo-crumb-cur">🍷 ' + esc(MAP_STATE.aoc) + '</span>';
     bc.innerHTML = h;
   }
 
+  // Monde : vrais tracés des pays ; les 41 pays viticoles sont colorés et cliquables
   function renderMapWorld(){
-    const W = MAPS.world, euro = MAP_STATE.zoom === "europe";
-    const vb = euro ? "462 74 150 72" : W.vb;
-    let s = '<svg class="geo-svg geo-world" viewBox="' + vb + '" role="img" aria-label="Carte du monde des pays producteurs">';
+    const W = WORLD, euro = MAP_STATE.zoom === "europe";
+    const vb = (euro && W.vbEurope) ? W.vbEurope : W.vb;
+    const sz = vbSize(vb);
+    let s = '<svg class="geo-svg geo-world' + (euro ? " euro" : "") + '" viewBox="' + vb + '" role="img" aria-label="Carte du monde des pays producteurs">';
     s += '<path class="geo-land" d="' + W.land + '"/>';
     idx.countries.forEach(function(c){
       const d = W.byId[c.id]; if (!d) return;
-      s += '<path class="geo-country' + (c.id === MAP_STATE.countryId ? " on" : "") + '" data-geo-country="' + c.id + '" d="' + d + '"><title>' + esc(c.name) + ' — ' + c.regions.length + ' régions, ' + c.nbAocs + ' AOC</title></path>';
+      s += '<path class="geo-country' + (c.id === MAP_STATE.countryId ? " on" : "") + '" data-geo-country="' + c.id + '" d="' + d + '"><title>' + esc(c.name) + ' — ' + c.regions.length + ' région' + (c.regions.length > 1 ? "s" : "") + ', ' + c.nbAocs + ' AOC</title></path>';
     });
+    const pinR = euro ? sz.w * 0.0065 : sz.w * 0.0038;
+    const lblFs = euro ? sz.w * 0.0125 : sz.w * 0.011;
     idx.countries.forEach(function(c){
       const p = W.center[c.id]; if (!p) return;
       const small = EUROPE_SMALL.indexOf(c.id) >= 0;
       if (!euro && small) return;
-      if (euro && !(isEurope(c) || ["liban","israel","chypre","georgie","turquie","maroc","tunisie"].indexOf(c.id) >= 0)) return;
-      const r = euro ? 1.15 : (small ? 2.6 : 4.2);
-      s += '<circle class="geo-pin' + (c.id === MAP_STATE.countryId ? " on" : "") + '" data-geo-country="' + c.id + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + r + '"><title>' + esc(c.name) + '</title></circle>';
-      if (euro) s += '<text class="geo-pin-lbl" x="' + (p[0] + 1.6) + '" y="' + (p[1] + 0.5) + '">' + esc(c.name) + '</text>';
+      if (euro && !(EUROPE_IDS.indexOf(c.id) >= 0 || EUROPE_NEAR.indexOf(c.id) >= 0)) return;
+      s += '<circle class="geo-pin' + (c.id === MAP_STATE.countryId ? " on" : "") + '" data-geo-country="' + c.id + '" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="' + f1(Math.max(1.2, pinR)) + '" style="stroke-width:' + f1(Math.max(0.5, pinR * 0.28)) + 'px"><title>' + esc(c.name) + '</title></circle>';
+      if (euro) s += '<text class="geo-pin-lbl" x="' + f1(p[0] + Math.max(1.2, pinR) * 1.9) + '" y="' + f1(p[1] + lblFs * 0.34) + '" style="font-size:' + f1(lblFs) + 'px;stroke-width:' + f1(lblFs * 0.3) + 'px">' + esc(c.name) + '</text>';
     });
     s += '</svg>';
     s += '<div class="geo-zoom"><button type="button" class="geo-zoom-btn' + (!euro ? " on" : "") + '" data-geo-zoom="world">🌍 Monde</button><button type="button" class="geo-zoom-btn' + (euro ? " on" : "") + '" data-geo-zoom="europe">🇪🇺 Europe</button></div>';
     return s;
   }
 
-  // Carte d'un pays : contour + zones SVG des régions viticoles (clippées par le contour)
-  function renderMapCountry(){
-    const co = curCountry(); if (!co) return "";
-    const sh = MAPS.shapes[co.id]; if (!sh) return '<p class="hint">Carte indisponible pour ce pays.</p>';
-    const cells = cellsOf(co.id);
-    const focus = isWineFocus(), fr = focus ? focusRegion() : null;
-    const clipId = "geoClip-" + co.id;
-    const fs = Math.max(2, Math.min(sh.w, sh.h) / 32);
-    let s = '<svg class="geo-svg geo-country-svg' + (focus ? " focus" : "") + '" viewBox="0 0 ' + sh.w + ' ' + sh.h + '" role="img" aria-label="Carte des régions viticoles — ' + esc(co.name) + '">';
-    s += '<defs><clipPath id="' + clipId + '"><path d="' + sh.d + '"/></clipPath></defs>';
-    s += '<path class="geo-land" d="' + sh.d + '"/>';
-    s += '<g clip-path="url(#' + clipId + ')">';
-    let n = 0;
-    co.regions.forEach(function(r, i){
-      const c = cells[r.id]; if (!c) return;
-      n++;
-      const sel = r.id === MAP_STATE.regionId, isFr = !!(fr && fr.id === r.id);
-      let cls = "geo-cell p" + (i % 6), attrs = "";
-      if (focus){
-        if (isFr){ cls += " focus-on"; attrs = ' data-geo-region="' + r.id + '" tabindex="0" role="button" aria-label="' + esc(r.name) + '"'; }
-        else cls += " ghost";
-      } else {
-        if (sel) cls += " on"; else if (MAP_STATE.regionId) cls += " dim";
-        attrs = ' data-geo-region="' + r.id + '" tabindex="0" role="button" aria-label="' + esc(r.name) + ' — ' + r.aocs.length + ' AOC"';
+  // Place les noms des zones viticoles sans chevauchement ; un nom qui ne tient pas est omis (il s'affiche au clic sur la zone)
+  function placeUnitLabels(items, f, w, h){
+    const lh = f * 1.5, pad = f * 0.28, placed = [];
+    const overlap = function(a, b){ return !(a.x1 >= b.x2 || a.x2 <= b.x1 || a.y1 >= b.y2 || a.y2 <= b.y1); };
+    return items.map(function(u){
+      const lab = String(u.name || "");
+      if (!lab) return null;
+      const tw = Math.max(f * 0.8, lab.length * f * 0.68);
+      const x = u.lx, y = u.ly, dy = f * 0.35;
+      const cands = [
+        ["middle", x, y + dy],
+        ["middle", x, y - f * 0.3],
+        ["middle", x, y + f * 1.3],
+        ["start", x + f * 0.25, y + dy],
+        ["end", x - f * 0.25, y + dy]
+      ];
+      let best = null, bestScore = Infinity;
+      for (let i = 0; i < cands.length; i++){
+        const c = cands[i];
+        const x1 = c[0] === "start" ? c[1] : c[0] === "end" ? c[1] - tw : c[1] - tw / 2;
+        const rc = { x1: x1 - pad, x2: x1 + tw + pad, y1: c[2] - lh + f * 0.3, y2: c[2] + f * 0.3 };
+        let score = i * 0.4;
+        for (let k = 0; k < placed.length; k++){ if (overlap(rc, placed[k])) score += 10; }
+        if (rc.x1 < 0 || rc.x2 > w) score += 10;
+        if (rc.y1 < 0 || rc.y2 > h) score += 10;
+        if (score < bestScore){ bestScore = score; best = { anchor: c[0], x: c[1], y: c[2], label: lab, rc: rc }; }
+        if (bestScore < 0.5) break;
       }
-      s += '<path class="' + cls + '" d="' + c.d + '"' + attrs + '><title>' + esc(r.name) + ' — ' + r.aocs.length + ' AOC</title></path>';
+      if (!best || bestScore >= 10) return null;
+      placed.push(best.rc);
+      return { anchor: best.anchor, x: best.x, y: best.y, label: best.label };
     });
+  }
+
+  // Place les libellés des pastilles : sous, au-dessus, à droite, à gauche… sans se chevaucher ni passer sur un point
+  function placeMarkerLabels(items, fs, w, h){
+    const r = Math.max(3, fs * 0.34), lfs = fs * 0.9, lh = lfs * 1.45, pad = lfs * 0.22;
+    const placed = items.map(function(it){ return { x1: it.x - r - pad, x2: it.x + r + pad, y1: it.y - r - pad, y2: it.y + r + pad }; });
+    const overlap = function(a, b){ return !(a.x1 >= b.x2 || a.x2 <= b.x1 || a.y1 >= b.y2 || a.y2 <= b.y1); };
+    const rectOf = function(anchor, x, y, tw){
+      const x1 = anchor === "start" ? x : anchor === "end" ? x - tw : x - tw / 2;
+      return { x1: x1 - pad, x2: x1 + tw + pad, y1: y - lh * 0.8, y2: y + lh * 0.2 };
+    };
+    return items.map(function(it, idx){
+      const lab = it.label == null ? "" : String(it.label);
+      if (!lab) return null;
+      const tw = Math.max(lfs, lab.length * lfs * 0.57);
+      const dx = r + lfs * 0.4, dy = r + lfs * 0.72;
+      const cands = [
+        ["middle", it.x, it.y + dy],
+        ["middle", it.x, it.y - r - lfs * 0.3],
+        ["start", it.x + dx, it.y + lfs * 0.28],
+        ["end", it.x - dx, it.y + lfs * 0.28],
+        ["start", it.x + r + lfs * 0.15, it.y + dy],
+        ["end", it.x - r - lfs * 0.15, it.y + dy],
+        ["start", it.x + r + lfs * 0.15, it.y - r - lfs * 0.3],
+        ["end", it.x - r - lfs * 0.15, it.y - r - lfs * 0.3]
+      ];
+      let best = cands[0], bestScore = Infinity;
+      for (let i = 0; i < cands.length; i++){
+        const c = cands[i], rc = rectOf(c[0], c[1], c[2], tw);
+        let score = i * 0.05;
+        for (let k = 0; k < placed.length; k++){ if (k !== idx && overlap(rc, placed[k])) score += 10; }
+        if (rc.x1 < 0 || rc.x2 > w) score += 12;
+        if (rc.y1 < 0 || rc.y2 > h) score += 12;
+        if (score < bestScore){ bestScore = score; best = c; }
+        if (score < 0.5) break;
+      }
+      if (bestScore >= 10) return null; // pas de place libre : le point reste seul (infobulle + liste à droite)
+      placed.push(rectOf(best[0], best[1], best[2], tw));
+      return { anchor: best[0], x: best[1], y: best[2] };
+    });
+  }
+
+  // Pastille d'une région viticole (point cliquable + libellé) dans le viewBox admin du pays
+  function markerSvg(rid, x, y, fs, cls, label, place){
+    const r = Math.max(3, fs * 0.34), hit = Math.max(r * 2.2, fs * 1.05);
+    const lab = label == null ? "" : String(label);
+    let s = '<g class="geo-marker-g' + (cls ? " " + cls : "") + '">';
+    s += '<circle class="geo-marker-hit" data-geo-region="' + esc(rid) + '" cx="' + f1(x) + '" cy="' + f1(y) + '" r="' + f1(hit) + '" tabindex="0" role="button" aria-label="' + esc(lab || rid) + '"><title>' + esc(lab || rid) + '</title></circle>';
+    s += '<circle class="geo-marker" cx="' + f1(x) + '" cy="' + f1(y) + '" r="' + f1(r) + '"/>';
+    if (lab && place !== false){
+      const px = place ? place.x : x, py = place ? place.y : y + r + fs * 0.9, an = place ? place.anchor : "middle";
+      s += '<text class="geo-marker-lbl" text-anchor="' + an + '" x="' + f1(px) + '" y="' + f1(py) + '" style="font-size:' + f1(fs * 0.9) + 'px;stroke-width:' + f1(fs * 0.28) + 'px">' + esc(lab) + '</text>';
+    }
     s += '</g>';
-    s += '<path class="geo-outline" d="' + sh.d + '"/>';
-    // libellé : uniquement la région mise en avant (vin en focus ou région sélectionnée)
-    co.regions.forEach(function(r){
-      const c = cells[r.id]; if (!c) return;
-      const isFr = !!(fr && fr.id === r.id);
-      if (focus && !isFr) return;
-      if (!focus && r.id !== MAP_STATE.regionId) return;
-      s += '<text class="geo-cell-lbl' + (isFr ? " focus" : " sel") + '" x="' + c.x + '" y="' + c.y + '" dy="0.34em" style="font-size:' + f1(fs) + 'px">' + esc(r.name) + '</text>';
-    });
-    s += '</svg>';
-    if (!n) s += '<p class="hint geo-nomap">Aucune région viticole n’est cartographiée pour ce pays : utilisez la liste à droite.</p>';
-    else if (!focus) s += '<p class="geo-map-note">Survolez les zones viticoles pour les nommer, cliquez pour ouvrir la région.</p>';
     return s;
   }
 
+  // Carte d'un pays : unités admin-1 réelles + régions viticoles (pastilles en exploration, point en focus)
+  function renderMapCountry(){
+    const co = curCountry(); if (!co) return "";
+    const ad = adminOf(co.id);
+    if (!ad || !ad.units || !ad.units.length) return '<p class="hint">Carte indisponible pour ce pays.</p>';
+    const units = ad.units, w = ad.w || 1000, h = ad.h || 1000;
+    const fr = isWineFocus() ? focusRegion() : null;
+    const focus = !!fr;
+    const focusIds = {};
+    if (fr) regionUnits(co.id, fr.id).forEach(function(u){ focusIds[u.id] = 1; });
+    const selUnit = (!focus && MAP_STATE.adminId) ? units.filter(function(u){ return u.id === MAP_STATE.adminId; })[0] || null : null;
+    const fs = Math.max(9, Math.round(Math.min(w, h) / 34 * 10) / 10);
+    let s = '<svg class="geo-svg geo-country-svg geo-admin-svg' + (focus ? " focus" : "") + '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Carte des zones viticoles — ' + esc(co.name) + '">';
+    let nWine = 0;
+    units.forEach(function(u, i){
+      const nReg = (u.regions || []).length;
+      const nTxt = nReg ? " — " + nReg + " région" + (nReg > 1 ? "s" : "") + " viticole" + (nReg > 1 ? "s" : "") : " — aucune région viticole";
+      let cls = "geo-unit", attrs = "";
+      if (focus){
+        if (focusIds[u.id]){ cls += " focus-on"; attrs = ' data-geo-region="' + esc(fr.id) + '" tabindex="0" role="button" aria-label="' + esc(fr.name) + ' — ' + esc(u.name) + '"'; }
+        else cls += " ghost";
+      } else {
+        if (nReg){ nWine++; cls += " has-wine p" + (i % 6); } else cls += " nowine";
+        if (selUnit){ if (u.id === selUnit.id) cls += " on"; else if (nReg) cls += " dim"; }
+        attrs = ' data-geo-admin="' + esc(u.id) + '" tabindex="0" role="button" aria-label="' + esc(u.name) + nTxt + '"';
+      }
+      s += '<path class="' + cls + '" fill-rule="evenodd" d="' + u.d + '"' + attrs + '><title>' + esc(u.name) + nTxt + '</title></path>';
+    });
+    if (!focus){
+      // Libellés des zones qui contiennent des régions viticoles (la zone sélectionnée est nommée sous la carte)
+      if (!selUnit){
+        const wineUnits = units.filter(function(u){ return (u.regions || []).length > 0; });
+        const uf = fs * 0.9;
+        placeUnitLabels(wineUnits, uf, w, h).forEach(function(p){
+          if (!p) return;
+          s += '<text class="geo-unit-lbl" text-anchor="' + p.anchor + '" x="' + f1(p.x) + '" y="' + f1(p.y) + '" style="font-size:' + f1(uf) + 'px;stroke-width:' + f1(uf * 0.28) + 'px">' + esc(p.label) + '</text>';
+        });
+      }
+      if (selUnit && !(selUnit.regions || []).length) s += '<text class="geo-unit-lbl sel" text-anchor="middle" x="' + f1(selUnit.lx) + '" y="' + f1(selUnit.ly) + '" dy="0.34em" style="font-size:' + f1(fs) + 'px;stroke-width:' + f1(fs * 0.28) + 'px">' + esc(selUnit.name) + '</text>';
+      // Pastilles des régions viticoles de la zone sélectionnée (libellés placés sans chevauchement)
+      if (selUnit){
+        const items = [];
+        (selUnit.regions || []).forEach(function(rid){
+          const r = idx.regionByKey[co.id + ":" + rid]; if (!r) return;
+          const p = regPosOf(co.id, rid); if (!p) return;
+          items.push({ rid: rid, x: p[0], y: p[1], label: r.name });
+        });
+        const mfs = fs * (items.length > 10 ? 0.74 : items.length > 5 ? 0.84 : 1);
+        const places = placeMarkerLabels(items, mfs, w, h);
+        items.forEach(function(it, i){ s += markerSvg(it.rid, it.x, it.y, mfs, "sel", it.label, places[i] || false); });
+      }
+    } else {
+      // Zone du vin : point + nom de la région viticole du vin
+      const fu = regionUnits(co.id, fr.id);
+      const p = regPosOf(co.id, fr.id) || (fu[0] ? [fu[0].lx, fu[0].ly] : null);
+      if (p){
+        const r = Math.max(4, fs * 0.3);
+        s += '<circle class="geo-focus-dot" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="' + f1(r) + '"/>';
+        s += '<text class="geo-unit-lbl focus" text-anchor="middle" x="' + f1(p[0]) + '" y="' + f1(p[1] + r + fs * 0.95) + '" dy="0.34em" style="font-size:' + f1(fs * 1.05) + 'px;stroke-width:' + f1(fs * 0.32) + 'px">' + esc(fr.name) + '</text>';
+      }
+    }
+    s += '</svg>';
+    if (!focus){
+      if (!nWine) s += '<p class="hint geo-nomap">Aucune zone viticole cartographiée : utilisez la liste à droite.</p>';
+      else if (selUnit) s += '<p class="geo-map-note">📍 ' + esc(selUnit.name) + ((selUnit.regions || []).length ? ' — cliquez une pastille pour ouvrir la région.' : ' — aucune région viticole référencée ici.') + '</p>';
+      else s += '<p class="geo-map-note">Cliquez une zone pour voir ses régions viticoles (pastilles), puis une pastille pour ouvrir la région.</p>';
+    }
+    return s;
+  }
   // Niveau région : sous-régions (formes schématiques) ou appellation du vin
   function renderMapRegion(){
     const co = curCountry(), rg = curRegion(); if (!co || !rg) return "";
@@ -417,6 +569,10 @@
       if (fr){
         h += '<span class="geo-focus-kicker">🎯 Région de votre vin</span>';
         h += '<div class="geo-focus-card"><b>' + esc(fr.name) + '</b><small>' + esc(co.name) + ' · ' + fr.aocs.length + ' AOC</small><p>' + esc(fr.desc) + '</p><div class="geo-focus-actions"><button type="button" class="btn btn-primary btn-sm" data-geo-region="' + fr.id + '">Voir la région →</button></div></div>';
+        const zu = regionUnits(co.id, fr.id);
+        if (zu.length){
+          h += '<p class="geo-focus-admin">🗺️ Zone sur la carte : <b>' + zu.map(function(u){ return esc(u.name); }).join(", ") + '</b></p>';
+        }
         if (MAP_STATE.aoc){
           const curAoc = fr.aocs.filter(function(a){ return norm(a.name) === norm(MAP_STATE.aoc); })[0];
           h += '<p class="geo-current-aoc">🍷 <b>' + esc(MAP_STATE.aoc) + '</b><span>' + (curAoc ? 'Appellation de votre vin' + (curAoc.level ? " · " + esc(curAoc.level) : "") : 'Appellation de votre vin — hors référentiel') + '</span></p>';
@@ -428,11 +584,57 @@
       h += '<button type="button" class="geo-link geo-explore-link" data-geo-explore="1">🧭 Explorer librement les ' + co.regions.length + ' régions de ' + esc(co.name) + '</button>';
     } else if (lvl === "country" && co){
       if (MAP_STATE.wineMode) h += '<button type="button" class="geo-back-wine" data-geo-focus="1">🎯 Revenir à la région de mon vin</button>';
-      h += '<h4>' + esc(co.name) + '</h4><p class="geo-region-desc">' + esc(co.desc) + '</p><p class="hint">' + co.regions.length + ' région' + (co.regions.length > 1 ? "s" : "") + ' viticole' + (co.regions.length > 1 ? "s" : "") + ' · ' + co.nbAocs + ' AOC. Cliquez une zone sur la carte ou une région ci-dessous.</p><div class="geo-list">';
-      co.regions.forEach(function(r){
-        h += '<button type="button" class="geo-pick-row' + (r.id === MAP_STATE.regionId ? " on" : "") + '" data-geo-region="' + r.id + '"' + (hasCell(co.id, r.id) ? "" : ' data-nocell="1"') + '><b>' + esc(r.name) + '</b><span class="geo-pick-meta">' + r.aocs.length + ' AOC</span><small>' + esc(r.desc) + '</small></button>';
-      });
-      h += '</div>';
+      h += '<h4>' + esc(co.name) + '</h4><p class="geo-region-desc">' + esc(co.desc) + '</p>';
+      const units = unitsOf(co.id);
+      const wineUnits = units.filter(function(u){ return (u.regions || []).length > 0; });
+      const noWine = units.filter(function(u){ return !(u.regions || []).length; });
+      const selU = MAP_STATE.adminId ? (units.filter(function(u){ return u.id === MAP_STATE.adminId; })[0] || null) : null;
+      if (wineUnits.length){
+        h += '<p class="hint">' + co.regions.length + ' région' + (co.regions.length > 1 ? "s" : "") + ' viticole' + (co.regions.length > 1 ? "s" : "") + ' · ' + co.nbAocs + ' AOC réparties dans ' + wineUnits.length + ' zone' + (wineUnits.length > 1 ? "s" : "") + '. Cliquez une zone sur la carte ou ci-dessous.</p>';
+        h += '<div class="geo-admin-list" role="list">';
+        wineUnits.forEach(function(u){
+          const on = !!(selU && selU.id === u.id);
+          const nReg = (u.regions || []).length;
+          h += '<div class="geo-admin-block' + (on ? " on" : "") + '" role="listitem">';
+          h += '<button type="button" class="geo-admin-row' + (on ? " on" : "") + '" data-geo-admin="' + esc(u.id) + '" aria-expanded="' + (on ? "true" : "false") + '"><span class="geo-admin-head"><b>' + esc(u.name) + '</b><span class="geo-admin-count">' + nReg + ' région' + (nReg > 1 ? "s" : "") + '</span></span><span class="geo-admin-caret" aria-hidden="true">' + (on ? "▾" : "▸") + '</span></button>';
+          if (on){
+            h += '<div class="geo-admin-regions">';
+            (u.regions || []).forEach(function(rid){
+              const r = idx.regionByKey[co.id + ":" + rid]; if (!r) return;
+              h += '<button type="button" class="geo-region-chip" data-geo-region="' + esc(rid) + '">' + esc(r.name) + ' <small>' + r.aocs.length + ' AOC</small></button>';
+            });
+            h += '</div>';
+          }
+          h += '</div>';
+        });
+        h += '</div>';
+        if (!selU){
+          h += '<p class="hint geo-admin-hint">Sans zone sélectionnée, toutes les régions restent accessibles :</p><div class="geo-chip-cloud">';
+          co.regions.forEach(function(r){
+            h += '<button type="button" class="geo-region-chip' + (hasRegion(co.id, r.id) ? "" : " nomap") + '" data-geo-region="' + esc(r.id) + '">' + esc(r.name) + ' <small>' + r.aocs.length + ' AOC</small></button>';
+          });
+          h += '</div>';
+        }
+      } else {
+        h += '<p class="hint">Aucune zone viticole cartographiée pour ce pays. Cliquez une région ci-dessous.</p><div class="geo-chip-cloud">';
+        co.regions.forEach(function(r){
+          h += '<button type="button" class="geo-region-chip nomap" data-geo-region="' + esc(r.id) + '">' + esc(r.name) + ' <small>' + r.aocs.length + ' AOC</small></button>';
+        });
+        h += '</div>';
+      }
+      const unmapped = co.regions.filter(function(r){ return !hasRegion(co.id, r.id); });
+      if (wineUnits.length && unmapped.length){
+        h += '<details class="geo-more"><summary>Régions hors carte (' + unmapped.length + ')</summary><div class="geo-chip-cloud">';
+        unmapped.forEach(function(r){
+          h += '<button type="button" class="geo-region-chip nomap" data-geo-region="' + esc(r.id) + '">' + esc(r.name) + '</button>';
+        });
+        h += '</div></details>';
+      }
+      if (noWine.length){
+        h += '<details class="geo-more"><summary>Zones sans région viticole (' + noWine.length + ')</summary><div class="geo-admin-nowine">';
+        noWine.forEach(function(u, i){ h += '<button type="button" class="geo-nowine-chip' + (selU && selU.id === u.id ? " on" : "") + '" data-geo-admin="' + esc(u.id) + '">' + esc(u.name) + '</button>' + (i < noWine.length - 1 ? " " : ""); });
+        h += '</div></details>';
+      }
     } else if (lvl === "region" && co && rg){
       const sub = subFor(co.id, rg.id);
       const aocNorm = norm(MAP_STATE.aoc);
@@ -511,7 +713,9 @@
     if (map) map.innerHTML = MAP_STATE.level === "world" ? renderMapWorld() : MAP_STATE.level === "country" ? renderMapCountry() : renderMapRegion();
     if (side) side.innerHTML = renderSide();
     const hint = document.getElementById("originHint");
-    if (hint) hint.textContent = isWineFocus() ? "🍷 Seule la région de votre vin est proposée sur la carte. L’exploration libre reste accessible depuis le panneau de droite." : (MAP_STATE.onPick ? "🌍 Cliquez une zone du pays, puis une sous-région ou une AOC dans la liste, et validez avec « Choisir »." : "🌍 Monde → pays → région → AOC : cliquez pour explorer, ou utilisez les listes à droite.");
+    if (hint) hint.textContent = isWineFocus() ? "🍷 Seule la région de votre vin est mise en avant sur la carte. L’exploration libre reste accessible depuis le panneau de droite." : (MAP_STATE.onPick ? "🌍 Cliquez un pays, une zone puis une sous-région (ou une AOC), et validez avec « Choisir »." : "🌍 Monde → pays → zone → région → AOC : cliquez pour explorer, ou utilisez les listes à droite.");
+    const at = document.getElementById("originAttrib");
+    if (at) at.textContent = MAPS.attrib || "";
     if (pick) pick.hidden = !MAP_STATE.onPick || MAP_STATE.level === "world";
     if (pick) pick.textContent = MAP_STATE.level === "country" ? "✓ Choisir ce pays" : "✓ Choisir cette origine";
     m.classList.toggle("is-focus", isWineFocus());
@@ -520,28 +724,28 @@
   // Interactions (délégation d'événements une seule fois)
   document.addEventListener("click", function(ev){
     const m = document.getElementById("originModal"); if (!m || m.hidden) return;
-    const t = ev.target.closest ? ev.target.closest("[data-geo-level],[data-geo-country],[data-geo-region],[data-geo-zone],[data-geo-aoc],[data-geo-zoom],[data-geo-focus],[data-geo-explore],#originClose,#originPickBtn,.origin-close,.origin-scrim") : null;
+    const t = ev.target.closest ? ev.target.closest("[data-geo-level],[data-geo-country],[data-geo-admin],[data-geo-region],[data-geo-zone],[data-geo-aoc],[data-geo-zoom],[data-geo-focus],[data-geo-explore],#originPickBtn,.origin-close,.origin-scrim") : null;
     if (!t) return;
-    if (t.id === "originClose" || t.classList.contains("origin-close") || t.classList.contains("origin-scrim")){ closeOrigin(); return; }
+    if (t.classList.contains("origin-close") || t.classList.contains("origin-scrim")){ closeOrigin(); return; }
     if (t.id === "originPickBtn"){ pickOrigin(); return; }
     if (t.dataset.geoExplore){ exploreAll(); return; }
     if (t.dataset.geoFocus){ returnToWine(); return; }
     if (t.dataset.geoZoom){ MAP_STATE.zoom = t.dataset.geoZoom; renderOrigin(); return; }
     if (t.dataset.geoLevel){ if (t.dataset.geoLevel === "country" && MAP_STATE.countryId) goto("country", MAP_STATE.countryId); else if (t.dataset.geoLevel === "region" && MAP_STATE.regionId) goto("region", MAP_STATE.countryId, MAP_STATE.regionId); else goto("world"); return; }
     if (t.dataset.geoCountry){ goto("country", t.dataset.geoCountry); return; }
+    if (t.dataset.geoAdmin !== undefined){ selectAdmin(t.dataset.geoAdmin); return; }
     if (t.dataset.geoRegion !== undefined && t.dataset.geoRegion !== ""){ goto("region", MAP_STATE.countryId, t.dataset.geoRegion); return; }
     if (t.dataset.geoZone !== undefined){ MAP_STATE.zone = t.dataset.geoZone || ""; renderOrigin(); return; }
     if (t.dataset.geoAoc !== undefined && t.dataset.geoAoc !== ""){ MAP_STATE.aoc = t.dataset.geoAoc; renderOrigin(); const row = document.querySelector("#originSide .geo-aoc-row.on"); if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" }); return; }
   });
-  // Clavier : Entrée / Espace sur les zones SVG actives
+  // Clavier : Entrée / Espace sur les zones et pastilles SVG actives
   document.addEventListener("keydown", function(ev){
     if (ev.key === "Escape" && MAP_STATE.open){ closeOrigin(); return; }
     if (ev.key !== "Enter" && ev.key !== " ") return;
     const m = document.getElementById("originModal"); if (!m || m.hidden) return;
     const t = ev.target;
-    if (t && t.closest && t.closest("#originModal") && t.matches && t.matches(".geo-cell[data-geo-region],.geo-zone[data-geo-zone]")){ ev.preventDefault(); t.dispatchEvent(new MouseEvent("click", { bubbles: true })); }
-  });
-  // ---------- Export ----------
+    if (t && t.closest && t.closest("#originModal") && t.matches && t.matches(".geo-unit[data-geo-region],.geo-unit[data-geo-admin],.geo-marker-hit[data-geo-region],.geo-zone[data-geo-zone]")){ ev.preventDefault(); t.dispatchEvent(new MouseEvent("click", { bubbles: true })); }
+  });  // ---------- Export ----------
   window.Geo = {
     refresh: function(customAocs){ buildIndex(customAocs || []); },
     countries: function(){ return idx.countries; },
@@ -553,6 +757,8 @@
     searchCountries: searchCountries, searchRegions: searchRegions, searchAocs: searchAocs, detect: detect,
     resolveOrigin: resolveOrigin, findAoc: findAocByName, findCountry: findCountry,
     subFor: subFor, zoneOfAoc: zoneOfAoc, norm: norm,
+    adminOf: adminOf, unitsOf: unitsOf, regionUnits: regionUnits, hasRegion: hasRegion,
+    attrib: function(){ return MAPS.attrib || ""; },
     openOrigin: openOrigin, closeOrigin: closeOrigin, goto: goto,
     state: MAP_STATE
   };
