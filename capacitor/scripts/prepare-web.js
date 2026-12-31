@@ -53,7 +53,7 @@ function checkTree(dir, label) {
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
   // Les balises script portent ?v=<version> (contournement du cache des anciens service workers) : le paramètre est facultatif ici.
   const posScript = function (src, name) {
-    const re = new RegExp('<script src="' + name.replace(/\./g, "\\.") + '(?:\?[^"]*)?"></script>');
+    const re = new RegExp('<script src="' + name.replace(/\./g, "\\.") + '(?:\\?[^"]*)?"></script>');
     const m = src.match(re);
     return m ? m.index : -1;
   };

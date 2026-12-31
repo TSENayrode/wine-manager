@@ -1310,6 +1310,18 @@ test("mise à jour robuste : anti-cache, délai max, version stricte, asset manq
     assert.ok(yml.indexOf('- "Cargo.toml"') !== -1 && yml.indexOf('- "Cargo.lock"') !== -1, nom + " : Cargo.toml et Cargo.lock dans paths");
   }
   assert.ok(ymlA.indexOf('- "assets/**"') !== -1, "android.yml : assets/** dans paths");
+  // prepare-web.js : l’expression régulière qui accepte ?v=<version> est réellement exécutée (elle avait perdu son échappement).
+  const prep = fs.readFileSync(path.join(ROOT, "capacitor", "scripts", "prepare-web.js"), "utf8");
+  const iPS = prep.indexOf("const posScript = function (src, name) {");
+  const iPSfin = prep.indexOf('const idxWeb = posScript(html, "wm-web.js");');
+  assert.ok(iPS !== -1 && iPSfin > iPS, "prepare-web.js : helper posScript présent");
+  const psCtx = {};
+  vm.runInNewContext("(function(){" + prep.slice(iPS, iPSfin) + "; this.posScript = posScript; })()", psCtx);
+  const hV = '<script src="wm-web.js?v=0.10.6"></script>\n<script src="wm-static.js?v=0.10.6"></script>\n<script src="app.js?v=0.10.6"></script>';
+  const pWeb = psCtx.posScript(hV, "wm-web.js"), pShim = psCtx.posScript(hV, "wm-static.js"), pApp = psCtx.posScript(hV, "app.js");
+  assert.ok(pWeb === 0 && pShim > pWeb && pApp > pShim, "prepare-web.js : balises ?v= reconnues et ordre des scripts contrôlé");
+  assert.ok(psCtx.posScript('<script src="app.js"></script>', "app.js") === 0, "prepare-web.js : balise sans ?v= toujours reconnue");
+  assert.ok(psCtx.posScript('<script src="autre.js?v=1"></script>', "app.js") === -1, "prepare-web.js : autre script non confondu");
 });
 
 test("estimation de garde : panneau « Étapes de vie du vin » et bases des dates", async () => {
