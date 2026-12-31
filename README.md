@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.0)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.1)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -60,7 +60,7 @@ Tout le cœur de Wine Manager est disponible : ajout, modification et suppressio
 - **Données locales au navigateur** : les données restent sur l’appareil et dans le navigateur utilisés. Elles ne sont **pas synchronisées** entre appareils ni avec la version Windows, et il n’existe pas encore d’export/import entre les deux versions. Utilisez toujours le même navigateur et le même appareil pour les retrouver.
 - **Effacement possible** : supprimer les données de navigation du site, désinstaller l’application ou changer d’appareil efface la cave mobile. Pensez à ne pas effacer les données du site si vous y tenez.
 - **Espace de stockage limité** : le stockage local du navigateur offre généralement quelques mégaoctets (souvent 5 à 10 Mo selon le navigateur). Les photos de dégustation occupent l’essentiel de cet espace ; si la limite est atteinte, Wine Manager affiche un message clair et n’enregistre pas la modification. Supprimez d’anciennes photos ou fiches pour libérer de la place.
-- **Recherche et import web indisponibles dans le navigateur** : ces fonctions ont besoin du serveur local de la version Windows (téléchargement des pages, contournement des restrictions du navigateur). Dans la version mobile statique (navigateur, PWA, GitHub Pages), elles affichent : « Indisponible en version mobile (sans serveur local) : utilisez la version Windows pour la recherche et l’import web. » Elles fonctionnent en revanche dans l’application Android (APK), qui passe par le plugin natif CapacitorHttp — voir « Version Android (Capacitor) » ci-dessous.
+- **Recherche et import web** : dans l’application Android (APK), la recherche (DuckDuckGo, puis Brave et Bing en secours) et l’import de n’importe quelle page fonctionnent grâce au plugin natif CapacitorHttp, joint par le pont `nativePromise` — voir « Version Android (Capacitor) » ci-dessous. Dans le navigateur, la PWA ou GitHub Pages, la recherche passe par l’API publique de Wikipédia en français ; l’import d’une adresse utilise `fetch` directement et fonctionne pour les sites qui autorisent les requêtes extérieures (CORS). Si le site bloque la lecture depuis le navigateur, un message clair l’explique et rappelle que l’application Android peut importer n’importe quelle page.
 - **Mises à jour manuelles** : la version mobile ne s’installe pas toute seule. Le bouton **Vérifier les mises à jour** des Paramètres indique si une version plus récente existe et renvoie vers [GitHub Releases](https://github.com/TSENayrode/wine-manager/releases/latest) ; il suffit ensuite de recharger la page (GitHub Pages sert la nouvelle version) ou de télécharger le nouveau zip. Vos données restent dans le navigateur tant que vous utilisez la même adresse et le même navigateur.
 
 ### Pour les mainteneurs
@@ -72,7 +72,7 @@ La version mobile est assemblée dans `dist-mobile/` par `node wm-tools/build-mo
 Wine Manager existe aussi en **application Android installable (APK)**, construite avec Capacitor 7 à partir de la même version mobile statique (`dist-mobile/`).
 
 - **Obtenir l’APK** : l’APK ne se compile pas dans ce dépôt à la main, mais automatiquement par **GitHub Actions**. Ouvrez l’onglet **Actions** du dépôt → workflow **« Compiler l’APK Android (Capacitor) »** (lancé à chaque push sur `main` ou via **Run workflow**) → à la fin, téléchargez l’artefact **`WineManager-android-apk`** et installez `app-debug.apk` sur le téléphone (APK debug, à autoriser depuis une source inconnue).
-- **Recherche web et import de page dans l’APK** : ils fonctionnent sans serveur Rust grâce au plugin natif **CapacitorHttp** (requêtes HTTP effectuées côté Android, sans blocage CORS). Dans le navigateur ou la PWA, ces fonctions restent indisponibles.
+- **Recherche web et import de page dans l’APK** : ils fonctionnent sans serveur Rust grâce au plugin natif **CapacitorHttp** (requêtes HTTP effectuées côté Android, sans blocage CORS). Comme Capacitor 7 ne liste pas ce plugin dans `Capacitor.Plugins`, `mobile/wm-web.js` l’appelle par le pont natif `Capacitor.nativePromise("CapacitorHttp", "request", …)`. Dans le navigateur ou la PWA, la recherche passe par l’API publique de Wikipédia en français et l’import par `fetch` direct lorsque le site autorise les requêtes extérieures (CORS).
 - **Pour les mainteneurs** : le projet Capacitor est dans `capacitor/` (`npm install`, `node scripts/prepare-web.js`, `npx cap add android`, `npx cap sync android`, puis `./gradlew assembleDebug`). Voir `capacitor/README.md`. `capacitor/www` et `capacitor/android` sont générés et ignorés par git.
 
 ## Fonctionnalités
@@ -94,12 +94,30 @@ Wine Manager existe aussi en **application Android installable (APK)**, construi
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
 
+## Nouveautés v0.10.1 — Recherche et import web réparés sur mobile, barre du haut allégée sur téléphone
+
+### 🌐 Recherche et import web dans l’APK Android
+- **Cause du message « Indisponible en version mobile (sans serveur local)… »** : Capacitor 7 n’expose pas `Capacitor.Plugins.CapacitorHttp` (aucun plugin JS n’est listé dans l’APK), alors que le plugin reste enregistré côté Android.
+- **Correctif** : `mobile/wm-web.js` passe désormais par le pont natif `Capacitor.nativePromise("CapacitorHttp", "request", …)` quand `Capacitor.Plugins.CapacitorHttp` est absent. La recherche (DuckDuckGo → Brave → Bing en secours) et l’import de n’importe quelle page fonctionnent désormais dans l’APK.
+
+### 🧭 Version navigateur, PWA et GitHub Pages
+- **Plus de renvoi vers la version Windows** : le message « Indisponible en version mobile (sans serveur local) » a disparu.
+- **Recherche** : elle passe par l’API publique de Wikipédia en français, qui autorise les requêtes depuis le navigateur (CORS). Si le réseau ou l’API ne répond pas, un message dédié invite à vérifier la connexion ou à coller directement l’adresse de la page.
+- **Import d’une adresse** : `fetch` est appelé directement depuis le navigateur. Il fonctionne pour les sites qui autorisent les requêtes extérieures (CORS) ; si le site bloque la lecture depuis le navigateur, un message clair l’explique et rappelle que l’application Android peut importer n’importe quelle page.
+
+### 📱 Téléphone (≤ 720 px) : barre du haut allégée
+- La barre du haut ne garde que le **titre et le sous-titre** : les boutons **☰** (menu) et **＋** (ajouter) y sont masqués, car ils doublonnaient la barre de navigation basse (onglets Ma cave, Stock, Ajouter, Déguster, Plus).
+- Sur tablette et ordinateur (> 720 px), rien ne change : les deux boutons restent affichés.
+
+### ✅ Compatibilité
+- Aucun changement de format des données : les fichiers `wine_manager_data.json` existants s’ouvrent tels quels (même compatibilité que la v0.10.0).
+
 ## Nouveautés v0.10.0 — Version Android (Capacitor), recherche web dans l’APK, courbe de garde sur les cartes, 47 sous-régions viticoles
 
 ### 📲 Version Android (Capacitor)
 - Wine Manager dispose désormais d’une **application Android** : le dossier `capacitor/` enveloppe la version mobile statique (`dist-mobile/`) dans une WebView Capacitor 7, et le workflow GitHub Actions `.github/workflows/android.yml` compile automatiquement un **APK de test (debug)** à chaque push sur `main` (ou via **Run workflow**). L’APK est à récupérer dans l’artefact **`WineManager-android-apk`** de l’onglet Actions (voir « Version Android (Capacitor) » ci-dessus).
 - **Recherche web et import de page fonctionnels dans l’APK** : ils passent par le plugin natif **CapacitorHttp** (`mobile/wm-web.js`) — requêtes HTTP effectuées côté Android, sans blocage CORS — avec les mêmes moteurs que la version Windows (DuckDuckGo, puis Brave et Bing en secours) et la même extraction (titre, description, prix, millésime, JSON-LD).
-- **La version web statique reste sans recherche serveur** : dans le navigateur ou la PWA (sans le plugin Capacitor), rien ne change, ces fonctions affichent toujours le message d’indisponibilité habituel.
+- **La version web statique reste sans recherche serveur** : dans le navigateur ou la PWA (sans le plugin Capacitor), rien ne change, ces fonctions affichent toujours le message d’indisponibilité habituel (corrigé en v0.10.1 : voir ci-dessous).
 
 ### 📈 Courbe de garde visible sur chaque carte du Stock
 - **Sur ordinateur**, chaque carte de vin du Stock affiche désormais la **courbe de garde** (jeunesse, maturation, apogée, déclin, repère « Aujourd’hui ») dans un **aperçu cliquable** : apogée, phase en cours et « Voir / ajuster › ». Un bouton **« 📈 Courbe de garde »** est aussi ajouté aux actions de la carte. Les deux ouvrent la feuille Options du vin directement sur la carte **Courbe de garde**.

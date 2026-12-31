@@ -1657,8 +1657,8 @@ button.hero-chip-alert:hover{background:#fff}
 @media (max-width:720px){
   .main{padding:0 12px calc(96px + env(safe-area-inset-bottom))}
   .topbar{margin:0 -12px;padding:10px 12px;gap:10px}
-  .topbar .topbar-add{width:42px;height:42px;padding:0;display:inline-grid;place-items:center;font-size:19px;border-radius:12px;flex:0 0 auto}
-  .topbar-add-txt{display:none}
+  /* Les deux actions du haut (menu, ajout) sont déjà dans la barre basse : le haut ne garde que le titre */
+  .topbar .menu-btn,.topbar .topbar-add{display:none}
   .page-head h1{font-size:20px}
   .page-head p{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .toast{bottom:calc(86px + env(safe-area-inset-bottom));z-index:95}

@@ -577,14 +577,14 @@ test("endpoints web : erreur JSON propre, affichable telle quelle par app.js (po
       assertJsonOk(r, route);
       assert.deepEqual(sortedKeys(r.json), ["error", "ok"], route + " : forme {ok:false,error}");
       assert.equal(r.json.ok, false);
-      assert.equal(r.json.error, "Indisponible en version mobile (sans serveur local) : utilisez la version Windows pour la recherche et l’import web.");
+      assert.equal(r.json.error, "La recherche web et l’import de page ne sont pas disponibles ici. Vérifiez votre connexion, puis rechargez la page.");
     }
     const g = await get(S.ctx, BASE + route);
     assert.equal(g.status, 404, route + " en GET n’existe pas, comme sur le serveur");
   }
   // Rappel du chemin UI : post() dans app.js convertit {ok:false,error} en Error(error), affichée par webRunSearch/webFetchUrl.
   const simulatePost = async (pathname, data) => { const r = await post(S.ctx, BASE + pathname, data); if (r.json && r.json.ok === false) throw new Error(r.json.error || "Erreur"); return r.json; };
-  await assert.rejects(() => simulatePost("/api/web/search", { q: "test" }), (e) => e.message === "Indisponible en version mobile (sans serveur local) : utilisez la version Windows pour la recherche et l’import web.");
+  await assert.rejects(() => simulatePost("/api/web/search", { q: "test" }), (e) => e.message === "La recherche web et l’import de page ne sont pas disponibles ici. Vérifiez votre connexion, puis rechargez la page.");
 });
 
 test("persistance après « rechargement » : nouveau contexte shim sur le même localStorage", async () => {

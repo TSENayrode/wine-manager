@@ -15,7 +15,7 @@
   var RELEASES_URL = "https://github.com/TSENayrode/wine-manager/releases/latest";
   var MAX_PHOTO_BODY_BYTES = 9000000;
 
-  var MSG_WEB = "Indisponible en version mobile (sans serveur local) : utilisez la version Windows pour la recherche et l’import web.";
+  var MSG_WEB = "La recherche web et l’import de page ne sont pas disponibles ici. Vérifiez votre connexion, puis rechargez la page.";
   var MSG_INSTALL = "La mise à jour automatique n’est pas disponible en version mobile. Téléchargez la nouvelle version sur " + RELEASES_URL + ", puis rechargez la page : vos données restent dans ce navigateur.";
   var MSG_QUOTA = "Stockage du navigateur plein : impossible d’enregistrer les modifications. Supprimez d’anciennes photos ou vins, puis réessayez.";
   var MSG_QUOTA_PHOTO = "Stockage du navigateur plein : impossible d’enregistrer la photo. Supprimez d’anciennes photos ou vins, puis réessayez.";
@@ -663,7 +663,8 @@
   }
 
   // Recherche web et import de page : confiés à window.WMWeb (chargé avant ce script) quand
-  // l’application tourne en version Capacitor (plugin natif CapacitorHttp disponible).
+  // l’application tourne sous Capacitor (plugin natif CapacitorHttp) ou dans un navigateur
+  // disposant de fetch (repli de WMWeb).
   // Sinon, comportement habituel : message d’indisponibilité de la version statique.
   function webDisponible() {
     try {

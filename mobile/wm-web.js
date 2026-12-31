@@ -1,18 +1,27 @@
 /*
- * Wine Manager — recherche web et import de page pour la version mobile Capacitor.
+ * Wine Manager — recherche web et import de page pour la version mobile (Capacitor ou navigateur).
  *
- * Exécute en JavaScript (WebView natif, sans serveur Rust) les mêmes opérations que
- * src/web_import.rs : recherche DuckDuckGo (repli Brave, puis Bing) et lecture d’une page
- * produit (JSON-LD, Open Graph, microdonnées). Les requêtes HTTP passent par le plugin
- * natif CapacitorHttp (pas de CORS) ; le HTML est analysé avec DOMParser.
+ * Exécute en JavaScript (sans serveur Rust) les mêmes opérations que src/web_import.rs : lecture
+ * d’une page produit (JSON-LD, Open Graph, microdonnées), analysée avec DOMParser.
+ *
+ * Deux modes, le natif étant prioritaire :
+ *  - application Capacitor (Android) : requêtes HTTP via le plugin natif CapacitorHttp, exposé
+ *    soit dans window.Capacitor.Plugins, soit par le pont window.Capacitor.nativePromise (pas de
+ *    CORS) ; recherche DuckDuckGo (repli Brave, puis Bing) ;
+ *  - navigateur (PWA sans Capacitor, ou plateforme « web ») : repli sur le fetch natif du
+ *    navigateur, capturé au chargement avant que wm-static.js ne remplace window.fetch ;
+ *    recherche via l’API Wikipédia en français (CORS autorisé). L’import de page dépend alors
+ *    du site consulté (CORS).
  *
  * Expose window.WMWeb = { available(), search(body), fetch(body) } ; search et fetch
  * renvoient une Promise d’objet JSON ({ results, engine } ou { ok:false, error }).
- * Rien n’est fait au chargement en dehors du navigateur Capacitor : available() vaut
- * false sans window.Capacitor ou sur la plateforme web. À charger avant wm-static.js.
+ * available() vaut false sans plugin natif ni fetch. À charger avant wm-static.js.
  */
 (function () {
   "use strict";
+
+  // Fetch natif du navigateur, capturé avant le remplacement de window.fetch par wm-static.js.
+  var fetchNatif = (typeof window.fetch === "function") ? window.fetch.bind(window) : null;
 
   var USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
   var ACCEPT_LANGUAGE = "fr-FR,fr;q=0.9,en;q=0.6";
@@ -26,7 +35,9 @@
   // Délai de grâce si le plugin natif ne règle jamais sa promesse (timeouts natifs dépassés).
   var MARGE_TIMEOUT_MS = 5000;
 
-  var MSG_INDISPO = "La recherche web et l’import de page ne sont disponibles que dans l’application mobile Wine Manager.";
+  var MSG_INDISPO = "La recherche web et l’import de page ne sont pas disponibles dans ce navigateur. Vérifiez votre connexion, puis rechargez la page.";
+  var MSG_ECHEC_WIKIPEDIA = "La recherche n’a pas abouti (vérifiez la connexion). Vous pouvez aussi coller directement l’adresse de la page dans l’onglet « Adresse d’une page ».";
+  var MSG_RESEAU_NAVIGATEUR = "Impossible de lire cette page depuis le navigateur (le site bloque peut-être les requêtes extérieures). L’application Android Wine Manager peut importer n’importe quelle page.";
   var MSG_REQUETE_VIDE = "Indiquez ce que vous cherchez.";
   var MSG_MOTEUR_LIMITE = "La recherche est momentanément limitée par le moteur (requêtes trop rapprochées). Réessayez dans une minute ou collez directement l’adresse de la page dans l’onglet « Adresse d’une page ».";
   var MSG_ECHEC_RECHERCHE = "La recherche web a échoué (vérifiez la connexion) ou aucun résultat pertinent n’a été trouvé. Essayez avec le nom du domaine et le millésime, ou collez l’adresse de la page.";
@@ -59,11 +70,18 @@
       var plugins = cap.Plugins || (cap.plugins) || null;
       var http = plugins && plugins.CapacitorHttp;
       if (http && typeof http.request === "function") return http;
+      // APK Capacitor 7 : le plugin n’est pas listé dans Plugins (capacitor.plugins.json vide) mais
+      // reste enregistré côté Java et joignable par le pont nativePromise.
+      if (typeof cap.nativePromise === "function") {
+        return {
+          request: function (params) { return cap.nativePromise("CapacitorHttp", "request", params); }
+        };
+      }
     } catch (e) {}
     return null;
   }
 
-  function available() { return !!pluginHttp(); }
+  function available() { return !!(pluginHttp() || fetchNatif); }
 
   // ---------------------------------------------------------------------------
   // Petits utilitaires texte
@@ -288,7 +306,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Couche HTTP : CapacitorHttp → { ok, body, finalUrl } ou { ok:false, kind, status }
+  // Couche HTTP : CapacitorHttp ou fetch natif du navigateur
+  // → { ok, body, finalUrl } ou { ok:false, kind, status }
   // ---------------------------------------------------------------------------
   function withTimeoutGuard(promise, ms) {
     if (typeof setTimeout !== "function") return promise;
@@ -315,7 +334,13 @@
 
   function download(url, timeoutMs) {
     var http = pluginHttp();
-    if (!http) return Promise.resolve({ ok: false, kind: "network" });
+    if (http) return telechargerNatif(http, url, timeoutMs);
+    if (fetchNatif) return telechargerNavigateur(url, timeoutMs);
+    return Promise.resolve({ ok: false, kind: "network" });
+  }
+
+  // Voie native (CapacitorHttp) : params compatibles avec HttpRequestHandler.java.
+  function telechargerNatif(http, url, timeoutMs) {
     var params = {
       url: url,
       method: "GET",
@@ -345,6 +370,59 @@
     return withTimeoutGuard(p, timeoutMs + MARGE_TIMEOUT_MS);
   }
 
+  // Voie navigateur : fetch natif capturé au chargement (CORS du site requis, aucun relais).
+  // Un seul minuteur, toujours annulé avant de rendre la main.
+  function telechargerNavigateur(url, timeoutMs) {
+    var options = {
+      method: "GET",
+      headers: { "Accept": ACCEPT_HTML, "Accept-Language": ACCEPT_LANGUAGE },
+      redirect: "follow"
+    };
+    var controleur = null;
+    if (typeof AbortController === "function") {
+      try { controleur = new AbortController(); options.signal = controleur.signal; } catch (e) { controleur = null; }
+    }
+    return new Promise(function (resolve) {
+      var fini = false;
+      var minuteur = null;
+      function terminer(valeur) {
+        if (fini) return;
+        fini = true;
+        if (minuteur !== null && typeof clearTimeout === "function") clearTimeout(minuteur);
+        minuteur = null;
+        resolve(valeur);
+      }
+      if (typeof setTimeout === "function") {
+        minuteur = setTimeout(function () {
+          if (fini) return;
+          try { if (controleur) controleur.abort(); } catch (e) {}
+          terminer({ ok: false, kind: "network" });
+        }, timeoutMs);
+      }
+      var depart;
+      try { depart = fetchNatif(url, options); } catch (e) { terminer({ ok: false, kind: "network" }); return; }
+      Promise.resolve(depart).then(function (res) {
+        if (fini) return;
+        if (!res || typeof res !== "object") { terminer({ ok: false, kind: "network" }); return; }
+        var status = Number(res.status);
+        if (!isFinite(status) || status <= 0) { terminer({ ok: false, kind: "network" }); return; }
+        if (status < 200 || status >= 300) { terminer({ ok: false, kind: "http", status: Math.floor(status) }); return; }
+        var finalUrl = url;
+        try {
+          if (typeof res.url === "string" && /^https?:\/\//i.test(res.url.trim())) finalUrl = res.url.trim();
+        } catch (e) {}
+        var lecture;
+        try { lecture = res.text(); } catch (e) { terminer({ ok: false, kind: "network" }); return; }
+        Promise.resolve(lecture).then(function (texte) {
+          if (fini) return;
+          var data = typeof texte === "string" ? texte : String(texte === null || texte === undefined ? "" : texte);
+          if (utf8Length(data) > MAX_BYTES) { terminer({ ok: false, kind: "tooLarge" }); return; }
+          terminer({ ok: true, body: data, finalUrl: finalUrl });
+        }, function () { terminer({ ok: false, kind: "network" }); });
+      }, function () { terminer({ ok: false, kind: "network" }); });
+    });
+  }
+
   function downloadErrorMessage(e) {
     if (e && e.kind === "http") {
       var code = e.status;
@@ -356,6 +434,7 @@
       return "Le site a renvoyé une réponse inattendue (" + code + ").";
     }
     if (e && e.kind === "tooLarge") return "La page est trop volumineuse (plus d’1 Mo).";
+    if (!pluginHttp()) return MSG_RESEAU_NAVIGATEUR;
     return "Impossible de joindre ce site (vérifiez la connexion ou l’adresse).";
   }
 
@@ -850,7 +929,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Recherche : DuckDuckGo HTML, repli Brave, repli Bing (pertinence filtrée)
+  // Recherche native : DuckDuckGo HTML, repli Brave, repli Bing (pertinence filtrée)
+  // (en navigateur, voir rechercherWikipedia plus bas)
   // ---------------------------------------------------------------------------
   function uddgTarget(url) {
     var idx = url.indexOf("uddg=");
@@ -1199,12 +1279,44 @@
     return body && typeof body === "object" && !Array.isArray(body) ? body : {};
   }
 
+  // Recherche en mode navigateur (sans plugin natif) : API Wikipédia fr, accessible en CORS.
+  // Aucun appel à DuckDuckGo, Brave ou Bing dans ce mode (ils refusent les requêtes du navigateur).
+  function rechercherWikipedia(query) {
+    var url = "https://fr.wikipedia.org/w/api.php?action=query&list=search&srsearch=" + urlEncode(query) + "&srlimit=8&srnamespace=0&format=json&origin=*";
+    function echec() { return { ok: false, error: MSG_ECHEC_WIKIPEDIA }; }
+    return download(url, TIMEOUT_SEARCH_MS).then(function (page) {
+      if (!page.ok) return echec();
+      var donnees = null;
+      try { donnees = JSON.parse(page.body); } catch (e) { donnees = null; }
+      var bruts = donnees && donnees.query && Array.isArray(donnees.query.search) ? donnees.query.search : null;
+      if (!bruts) return echec();
+      var items = [];
+      for (var i = 0; i < bruts.length && items.length < MAX_RESULTS; i++) {
+        var r = bruts[i];
+        if (!r || typeof r !== "object" || typeof r.title !== "string") continue;
+        var titre = cleanLabel(r.title, 300);
+        if (!titre) continue;
+        var snippet = truncateChars(normalizeWs(decodeEntities(stripHtmlString(r.snippet))), 600);
+        items.push({
+          title: titre,
+          url: "https://fr.wikipedia.org/wiki/" + encodeURIComponent(r.title.replace(/ /g, "_")),
+          snippet: snippet,
+          source: "fr.wikipedia.org"
+        });
+      }
+      if (!items.length) return echec();
+      return { results: items, engine: "wikipedia" };
+    }, function () { return echec(); });
+  }
+
   // Recherche web : body { q }. Renvoie { results, engine } ou { ok:false, error }.
   function search(body) {
-    if (!pluginHttp()) return Promise.resolve({ ok: false, error: MSG_INDISPO });
+    var http = pluginHttp();
+    if (!http && !fetchNatif) return Promise.resolve({ ok: false, error: MSG_INDISPO });
     var v = corpsObjet(body);
     var query = typeof v.q === "string" ? v.q.trim() : "";
     if (!query) return Promise.resolve({ ok: false, error: MSG_REQUETE_VIDE });
+    if (!http) return rechercherWikipedia(query);
     var encoded = urlEncode(query);
     var results = [], engine = "duckduckgo", braveLimite = false;
 
@@ -1253,7 +1365,7 @@
 
   // Import de page : body { url }. Renvoie { ok:true, …champs extraits } ou { ok:false, error }.
   function fetchPage(body) {
-    if (!pluginHttp()) return Promise.resolve({ ok: false, error: MSG_INDISPO });
+    if (!pluginHttp() && !fetchNatif) return Promise.resolve({ ok: false, error: MSG_INDISPO });
     var v = corpsObjet(body);
     var raw = typeof v.url === "string" ? v.url : "";
     var norm = normalizeUrl(raw);
