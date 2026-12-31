@@ -79,6 +79,10 @@ jobs:
         working-directory: capacitor
         run: npx --no-install cap sync android
 
+      - name: Appliquer l’icône de lanceur et le bouton retour (personnalisations Android)
+        working-directory: capacitor
+        run: node scripts/apply-android.js
+
       - name: Compiler l’APK debug (gradlew assembleDebug)
         working-directory: capacitor/android
         run: |

@@ -1,6 +1,6 @@
 {
   "name": "wine-manager-mobile",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "private": true,
   "description": "Wine Manager — enveloppe Capacitor (Android) de la version mobile statique",
   "scripts": {

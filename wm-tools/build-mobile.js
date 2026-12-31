@@ -19,7 +19,7 @@ const VERSION_MARKER = "__WM_VERSION__";
 const WEB_FILES = ["index.html", "style.css", "app.js", "geo.js", "geo-data.js", "geo-maps.js", "fiche.js", "favicon.png"];
 const REQUIRED_MOBILE_FILES = [
   "wm-web.js", "wm-static.js", "sw.js", "manifest.webmanifest",
-  "icon-192.png", "icon-512.png", "icon-maskable-512.png"
+  "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"
 ];
 const APP_SCRIPTS = ["geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "app.js"];
 const THEME_COLOR = "#5c1226";
@@ -132,9 +132,10 @@ function buildIndexHtml(version) {
   const leftover = html.match(/(?:href|src)="\/(?!\/)/);
   if (leftover) fail("Référence absolue non gérée dans web/index.html : " + leftover[0]);
 
-  // 2) Icône Apple : la version mobile fournit une icône 192×192 dédiée.
+  // 2) Icône Apple (iPhone/iPad) : 180×180 opaque dédiée, sans coins transparents (iOS applique son masque).
   const appleRe = /<link rel="apple-touch-icon"[^>]*>/;
-  if (appleRe.test(html)) html = html.replace(appleRe, '<link rel="apple-touch-icon" href="icon-192.png">');
+  const APPLE_ICON_TAG = '<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">';
+  if (appleRe.test(html)) html = html.replace(appleRe, APPLE_ICON_TAG);
 
   // 3) Métadonnées PWA dans le <head>.
   const headTags = [
@@ -145,7 +146,7 @@ function buildIndexHtml(version) {
     '<meta name="apple-mobile-web-app-title" content="Wine Manager">',
     '<meta name="apple-mobile-web-app-status-bar-style" content="default">'
   ];
-  if (!appleRe.test(html)) headTags.push('<link rel="apple-touch-icon" href="icon-192.png">');
+  if (!appleRe.test(html)) headTags.push(APPLE_ICON_TAG);
   if (html.indexOf("</head>") === -1) fail("Balise </head> introuvable dans web/index.html.");
   html = html.replace("</head>", headTags.join("\n") + "\n</head>");
 
@@ -167,7 +168,7 @@ function buildIndexHtml(version) {
   const firstAppRe = /<script src="(?:geo-data|geo-maps|geo|fiche|app)\.js"><\/script>/;
   const firstApp = html.match(firstAppRe);
   if (!firstApp || idxShim > html.indexOf(firstApp[0])) fail("wm-static.js doit être placé avant le premier script de l’application.");
-  for (const name of ["manifest.webmanifest", "icon-192.png", '"theme-color"', '"apple-mobile-web-app-capable"']) {
+  for (const name of ["manifest.webmanifest", "apple-touch-icon.png", '"theme-color"', '"apple-mobile-web-app-capable"', '"apple-mobile-web-app-title"']) {
     if (html.indexOf(name) === -1) fail("Élément PWA manquant dans index.html : " + name);
   }
   // Le marqueur de version n’est pas utilisé dans index.html aujourd’hui, mais on le remplace par prudence.

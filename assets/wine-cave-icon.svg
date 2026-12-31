@@ -1,29 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect x="4" y="4" width="504" height="504" rx="118" fill="#571226"/>
-  <path d="M118 430 L118 232 Q118 128 256 112 Q394 128 394 232 L394 430" fill="none" stroke="#D9B36A" stroke-width="7" stroke-linecap="round"/>
-  <g stroke="#EFE3C8" stroke-width="6" stroke-linecap="round">
-    <line x1="152" y1="236" x2="226" y2="236"/>
-    <line x1="286" y1="236" x2="360" y2="236"/>
-    <line x1="152" y1="314" x2="226" y2="314"/>
-    <line x1="286" y1="314" x2="360" y2="314"/>
-    <line x1="152" y1="392" x2="226" y2="392"/>
-    <line x1="286" y1="392" x2="360" y2="392"/>
-    <line x1="256" y1="252" x2="256" y2="392"/>
-  </g>
+  <title>Wine Manager</title>
+  <desc>Arche de cave dorée, six fonds de bouteilles couchées vus de face (3-2-1) et une bouteille debout.</desc>
+  <!-- Fond bordeaux -->
+  <rect width="512" height="512" rx="118" fill="#571226"/>
+  <!-- Arche de la cave -->
+  <path d="M80 416 L80 226 A130 130 0 0 1 340 226 L340 416" fill="none" stroke="#D9B36A" stroke-width="11" stroke-linecap="round"/>
+  <!-- Bouteilles couchées vues de face : fonds de bouteille (3 en bas, 2 au milieu, 1 en haut) -->
   <g>
-    <g><rect x="166" y="198" width="52" height="24" rx="12" fill="#2B0713"/><rect x="214" y="205" width="16" height="10" rx="5" fill="#D9B36A"/><rect x="177" y="205" width="20" height="10" rx="5" fill="#EFE3C8"/></g>
-    <g><rect x="294" y="198" width="52" height="24" rx="12" fill="#2B0713"/><rect x="342" y="205" width="16" height="10" rx="5" fill="#D9B36A"/><rect x="305" y="205" width="20" height="10" rx="5" fill="#EFE3C8"/></g>
-    <g><rect x="166" y="276" width="52" height="24" rx="12" fill="#2B0713"/><rect x="214" y="283" width="16" height="10" rx="5" fill="#D9B36A"/><rect x="177" y="283" width="20" height="10" rx="5" fill="#EFE3C8"/></g>
-    <g><rect x="294" y="276" width="52" height="24" rx="12" fill="#2B0713"/><rect x="342" y="283" width="16" height="10" rx="5" fill="#D9B36A"/><rect x="305" y="283" width="20" height="10" rx="5" fill="#EFE3C8"/></g>
-    <g><rect x="166" y="354" width="52" height="24" rx="12" fill="#2B0713"/><rect x="214" y="361" width="16" height="10" rx="5" fill="#D9B36A"/><rect x="177" y="361" width="20" height="10" rx="5" fill="#EFE3C8"/></g>
-    <g><rect x="294" y="354" width="52" height="24" rx="12" fill="#2B0713"/><rect x="342" y="361" width="16" height="10" rx="5" fill="#D9B36A"/><rect x="305" y="361" width="20" height="10" rx="5" fill="#EFE3C8"/></g>
+    <g><circle cx="138" cy="336" r="32" fill="#EFE3C8"/><circle cx="138" cy="336" r="21" fill="none" stroke="#D9B36A" stroke-width="4"/><circle cx="138" cy="336" r="8" fill="#D9B36A"/></g><g><circle cx="210" cy="336" r="32" fill="#EFE3C8"/><circle cx="210" cy="336" r="21" fill="none" stroke="#D9B36A" stroke-width="4"/><circle cx="210" cy="336" r="8" fill="#D9B36A"/></g><g><circle cx="282" cy="336" r="32" fill="#EFE3C8"/><circle cx="282" cy="336" r="21" fill="none" stroke="#D9B36A" stroke-width="4"/><circle cx="282" cy="336" r="8" fill="#D9B36A"/></g>
+    <g><circle cx="174" cy="264" r="32" fill="#EFE3C8"/><circle cx="174" cy="264" r="21" fill="none" stroke="#D9B36A" stroke-width="4"/><circle cx="174" cy="264" r="8" fill="#D9B36A"/></g><g><circle cx="246" cy="264" r="32" fill="#EFE3C8"/><circle cx="246" cy="264" r="21" fill="none" stroke="#D9B36A" stroke-width="4"/><circle cx="246" cy="264" r="8" fill="#D9B36A"/></g>
+    <g><circle cx="210" cy="192" r="32" fill="#EFE3C8"/><circle cx="210" cy="192" r="21" fill="none" stroke="#D9B36A" stroke-width="4"/><circle cx="210" cy="192" r="8" fill="#D9B36A"/></g>
   </g>
+  <!-- Bouteille debout -->
   <g>
-    <rect x="245" y="148" width="22" height="28" rx="6" fill="#D9B36A"/>
-    <path d="M248 176 L248 212 Q248 230 238 242 L238 402 Q238 418 254 418 L258 418 Q274 418 274 402 L274 242 Q264 230 264 212 L264 176 Z" fill="#1E050D"/>
-    <rect x="243" y="288" width="26" height="58" rx="5" fill="#EFE3C8"/>
-    <circle cx="256" cy="308" r="7" fill="none" stroke="#571226" stroke-width="3"/>
-    <rect x="248" y="326" width="16" height="4" rx="2" fill="#9A8B74"/>
-    <rect x="250" y="336" width="12" height="4" rx="2" fill="#B7A98F"/>
+    <path d="M390 186 L390 222 C390 242 368 248 368 272 L368 406 Q368 416 378 416 L422 416 Q432 416 432 406 L432 272 C432 248 410 242 410 222 L410 186 Z" fill="#EFE3C8"/>
+    <rect x="385" y="136" width="30" height="58" rx="7" fill="#D9B36A"/>
+    <rect x="385" y="304" width="30" height="46" rx="6" fill="#D9B36A"/>
   </g>
+  <!-- Ligne de sol -->
+  <path d="M74 438 L446 438" stroke="#D9B36A" stroke-width="5" stroke-linecap="round" opacity=".55"/>
 </svg>

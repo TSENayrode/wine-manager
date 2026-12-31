@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.2)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.3)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -16,8 +16,8 @@ cargo run --release
 
 ## Architecture
 - `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`), avec `web/geo.js` + `web/geo-data.js` / `web/geo-maps.js` (carte d'origine : 41 pays, 424 régions, 1 245 AOC, 1 131 zones administratives réelles issues des fonds Simplemaps / Natural Earth, et 47 sous-régions viticoles dessinées avec leurs contours réels, leurs zones et leurs AOC) et `web/fiche.js` (aperçu, PDF et impression de la fiche technique)
-- `mobile/` — version mobile statique (sans serveur) : `wm-static.js` (stockage navigateur à la place de l'API Rust), `wm-web.js` (recherche web et import de page via le plugin natif CapacitorHttp dans l'APK Android), `sw.js` et `manifest.webmanifest` (PWA), icônes ; assemblée dans `dist-mobile/` par `wm-tools/build-mobile.js` et testée par `wm-tools/test-static.js`
-- `capacitor/` — enveloppe Android (Capacitor 7) de la version mobile statique ; assemblée en APK par `.github/workflows/android.yml`
+- `mobile/` — version mobile statique (sans serveur) : `wm-static.js` (stockage navigateur à la place de l'API Rust), `wm-web.js` (recherche web et import de page via le plugin natif CapacitorHttp dans l'APK Android, désactivés sur iPhone/iPad), `sw.js` et `manifest.webmanifest` (PWA), icônes dont `apple-touch-icon.png` (icône Apple 180×180 opaque) ; assemblée dans `dist-mobile/` par `wm-tools/build-mobile.js` et testée par `wm-tools/test-static.js`
+- `capacitor/` — enveloppe Android (Capacitor 7) de la version mobile statique, avec l’icône de lanceur (`resources/`, appliquée par `scripts/apply-android.js`) et le bouton retour du téléphone (`native/MainActivity.java`) ; assemblée en APK par `.github/workflows/android.yml`
 - `.github/workflows/pages.yml` — GitHub Action : tests, construction de la version mobile et publication sur GitHub Pages
 - `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/wines/fiche`, `/api/aocs`, `/api/web/search`, `/api/web/fetch`, `/api/tastings`, `/api/plan/update`, `/api/version`, `/api/update/install`…)
 - `src/model.rs` — modèle de données : vins (pays, AOC, fiche technique), appellations personnalisées, dégustations (profil, photo), plan de cave (murs ajoutés + étagères à étages nommées et typées), avec migration automatique des anciens plans
@@ -29,6 +29,7 @@ cargo run --release
 - La même application s'adapte aux téléphones (≤ 720 px) : **barre de navigation basse** (Ma cave, Stock, ＋ Ajouter, Déguster, Plus), **vignettes de stock compactes** qui ouvrent une **feuille d'options du vin**, **filtres repliables** et **carte d'origine en plein écran**.
 - Il suffit d'héberger `web/` + le même backend (ou d'envelopper la page dans une WebView) et d'ouvrir l'adresse depuis le téléphone sur le réseau local.
 - **Version mobile sans installation** : une version 100 % statique (sans serveur Rust) est publiée sur <https://tsenayrode.github.io/wine-manager/> et proposée en `WineManager-mobile.zip` dans chaque release — voir « Version mobile (sans installation) » ci-dessous.
+- **Gestes et bouton retour** : sur téléphone (Android ou iPhone), le bouton ou geste retour referme la fenêtre ouverte au lieu de quitter la page ; sans fenêtre ouverte, il reprend son rôle habituel.
 
 ## 📱 Version mobile (sans installation, sur GitHub Pages)
 
@@ -46,10 +47,12 @@ En plus du programme Windows, Wine Manager existe en **version mobile 100 % stat
 La version mobile est une **application web installable (PWA)** : une fois ajoutée à l’écran d’accueil, elle s’ouvre en plein écran comme une application et fonctionne **hors-ligne** après le premier chargement complet.
 
 - **Android (Chrome, Edge…)** : ouvrez <https://tsenayrode.github.io/wine-manager/>, puis menu **⋮ → Installer l’application** (ou **Ajouter à l’écran d’accueil**).
-- **iPhone / iPad (Safari)** : ouvrez la même adresse, touchez **Partager → Sur l’écran d’accueil**, puis **Ajouter**.
+- **iPhone / iPad (Safari)** : ouvrez la même adresse, touchez **Partager → Sur l’écran d’accueil**, puis **Ajouter** — l’icône Apple 180×180 (arche et bouteilles) est fournie par la page.
 - **Ordinateur (Chrome, Edge)** : l’icône d’installation apparaît à droite de la barre d’adresse (ou menu **⋮ → Installer Wine Manager**).
 
 L’installation sur l’écran d’accueil et le mode hors-ligne nécessitent que la page soit servie en **https** (c’est le cas de GitHub Pages). Ouvert directement depuis le zip en `file://`, le fichier `index.html` fonctionne, mais sans installation ni cache hors-ligne.
+
+> **Sur iPhone et iPad**, la recherche et l’import depuis le web ne sont pas proposés (voir « Limites à connaître ») : la carte « Importer depuis le web » l’explique et renvoie vers le formulaire ou l’application Android.
 
 ### Ce que vous pouvez faire
 
@@ -60,6 +63,7 @@ Tout le cœur de Wine Manager est disponible : ajout, modification et suppressio
 - **Données locales au navigateur** : les données restent sur l’appareil et dans le navigateur utilisés. Elles ne sont **pas synchronisées** entre appareils ni avec la version Windows, et il n’existe pas encore d’export/import entre les deux versions. Utilisez toujours le même navigateur et le même appareil pour les retrouver.
 - **Effacement possible** : supprimer les données de navigation du site, désinstaller l’application ou changer d’appareil efface la cave mobile. Pensez à ne pas effacer les données du site si vous y tenez.
 - **Espace de stockage limité** : le stockage local du navigateur offre généralement quelques mégaoctets (souvent 5 à 10 Mo selon le navigateur). Les photos de dégustation occupent l’essentiel de cet espace ; si la limite est atteinte, Wine Manager affiche un message clair et n’enregistre pas la modification. Supprimez d’anciennes photos ou fiches pour libérer de la place.
+- **Recherche et import web désactivés sur iPhone et iPad** : dans Safari et la PWA iOS, ces fonctions sont masquées, car le navigateur bloque la lecture des autres sites (CORS) ; la carte « Importer depuis le web » de l’onglet Ajouter indique « Indisponible sur iPhone et iPad » et renvoie vers le formulaire ou l’APK Android. Elles restent disponibles sur ordinateur, sur Android (navigateur ou APK) et dans une éventuelle application native iOS. La détection reconnaît aussi l’iPad qui se présente comme un Mac tactile.
 - **Recherche et import web** : dans l’application Android (APK), la recherche (DuckDuckGo, puis Brave et Bing en secours) et l’import de n’importe quelle page fonctionnent grâce au plugin natif CapacitorHttp, joint par le pont `nativePromise` — voir « Version Android (Capacitor) » ci-dessous. Dans le navigateur, la PWA ou GitHub Pages, la recherche passe par l’API publique de Wikipédia en français ; l’import d’une adresse utilise `fetch` directement et fonctionne pour les sites qui autorisent les requêtes extérieures (CORS). Si le site bloque la lecture depuis le navigateur, un message clair l’explique et rappelle que l’application Android peut importer n’importe quelle page. Depuis la version navigateur/PWA, l’APK Android se télécharge en un clic : un bandeau doré dans la fenêtre « Importer depuis le web » et une carte « Application Android » dans Paramètres renvoient vers <https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk>. La cave de l’application Android est séparée de celle du navigateur : les deux ne se synchronisent pas.
 - **Mises à jour manuelles** : la version mobile ne s’installe pas toute seule. Le bouton **Vérifier les mises à jour** des Paramètres indique si une version plus récente existe et renvoie vers [GitHub Releases](https://github.com/TSENayrode/wine-manager/releases/latest) ; il suffit ensuite de recharger la page (GitHub Pages sert la nouvelle version) ou de télécharger le nouveau zip. Vos données restent dans le navigateur tant que vous utilisez la même adresse et le même navigateur.
 
@@ -73,27 +77,53 @@ Wine Manager existe aussi en **application Android installable (APK)**, construi
 
 - **Obtenir l’APK** : l’APK ne se compile pas dans ce dépôt à la main, mais automatiquement par **GitHub Actions**. Ouvrez l’onglet **Actions** du dépôt → workflow **« Compiler l’APK Android (Capacitor) »** (lancé à chaque push sur `main` ou via **Run workflow**) → à la fin, téléchargez l’artefact **`WineManager-android-apk`** et installez `app-debug.apk` sur le téléphone (APK debug, à autoriser depuis une source inconnue).
 - **Télécharger l’APK en un clic depuis le navigateur/PWA** : la fenêtre « Importer depuis le web » affiche un bandeau doré avec le bouton **« ⬇️ Télécharger l’APK Android »**, et Paramètres une carte **« Application Android »** avec le même bouton et un lien vers toutes les versions. Les deux pointent vers le lien direct stable <https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk>. La cave de l’application Android est séparée de celle du navigateur : les deux ne se synchronisent pas.
+- **Icône et bouton retour** : l’APK porte le nouveau logo Wine Manager (icône adaptative, ronde et carrée sur toutes les densités d’écran) et son bouton (ou geste) retour referme la fenêtre ouverte au lieu de quitter l’application ; sans fenêtre ouverte, il garde le comportement Android habituel.
 - **Recherche web et import de page dans l’APK** : ils fonctionnent sans serveur Rust grâce au plugin natif **CapacitorHttp** (requêtes HTTP effectuées côté Android, sans blocage CORS). Comme Capacitor 7 ne liste pas ce plugin dans `Capacitor.Plugins`, `mobile/wm-web.js` l’appelle par le pont natif `Capacitor.nativePromise("CapacitorHttp", "request", …)`. Dans le navigateur ou la PWA, la recherche passe par l’API publique de Wikipédia en français et l’import par `fetch` direct lorsque le site autorise les requêtes extérieures (CORS).
-- **Pour les mainteneurs** : le projet Capacitor est dans `capacitor/` (`npm install`, `node scripts/prepare-web.js`, `npx cap add android`, `npx cap sync android`, puis `./gradlew assembleDebug`). Voir `capacitor/README.md`. `capacitor/www` et `capacitor/android` sont générés et ignorés par git.
+- **Pour les mainteneurs** : le projet Capacitor est dans `capacitor/` (`npm install`, `node scripts/prepare-web.js`, `npx cap add android`, `npx cap sync android`, `node scripts/apply-android.js`, puis `./gradlew assembleDebug`). `scripts/apply-android.js` installe l’icône de lanceur (`resources/mipmap-*`, fond adaptatif `#571226`) et l’activité `native/MainActivity.java` (bouton retour) dans le projet Android généré ; la CI l’exécute avant Gradle. Voir `capacitor/README.md`. `capacitor/www` et `capacitor/android` sont générés et ignorés par git.
 
 ## Fonctionnalités
 - **🏠 Ma cave** : salutation et résumé de la cave, tuiles cliquables (à boire vite, prêts à boire, à noter, hors stock), répartition par couleur, fenêtre de garde, mini-plan de la cave, colonnes « Prêts à boire » / « Reste à noter », dernières dégustations
 - **🍾 Stock & rappels** : onglets « En stock » / « Hors stock », filtre « Reste à noter », bouton « Situer » (retrouve la bouteille dans le plan), bouton **« 📖 Notes (N) »** sur les vins déjà dégustés (résumé de leurs dégustations en fenêtre, avec accès direct à l'onglet Déguster), recherche/filtre couleur, tri par urgence, fenêtre de conservation (début d'apogée → à boire avant), +/- de stock, « j'ai bu une bouteille ». Pour un vin **hors stock** : ligne **« Dernier achat : prix · lieu · date »** et rachat qui enregistre le nouveau prix, le lieu et la date du jour
 - **🧭 Selon mes envies** : quiz (couleur, arômes, style, accord) qui conseille le vin **déjà noté** le plus proche avec un % de correspondance, le détail par critère et les actions voir la fiche / situer / noter
 - **🎨 Thèmes** : cinq ambiances visuelles dans Paramètres (Bordeaux classique, Or & Ivoire, Rosé & Olivier, Forêt & Cuivre, Nuit & Champagne sombre), mémorisées sur l'ordinateur
+- **🍊 Cinq couleurs de vin** : Rouge, Blanc, Rosé, **Orange** (vin orange, macération) et Pétillant — dans le formulaire, les filtres, le stock, le plan de cave, les étagères, le quiz « Selon mes envies » et la détection automatique à l’import web
 - **⬆️ Mise à jour intégrée** : vérifie la dernière version publiée sur GitHub et, si besoin, la télécharge, remplace le programme et redémarre l'application (bouton dans la barre latérale ou dans Paramètres)
 - **🎓 Guide de démarrage** : visite guidée en 11 étapes (bienvenue, accueil, stock, carte d'un vin, dégustation, ajout d'un vin, plan de cave, « Selon mes envies », thèmes et mises à jour) qui met l'élément concerné en surbrillance et affiche le bon onglet derrière ; proposée une seule fois au premier lancement, relançable à tout moment par « 🎓 Guide de démarrage » dans le menu ou dans Paramètres
 - **👃 Dégustation** : l'onglet s'ouvre sur **vos notes déjà prises**, toutes dépliées et rangées par vin ; bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock**, la fiche de saisie passe alors au-dessus des notes et se referme après enregistrement ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (un seul curseur Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; même curseur + branche Tanins pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
 - **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables ; cases cliquables (plusieurs à la fois) puis choix du vin dans un panneau flottant avec recherche ; un même vin peut occuper plusieurs cases ; aperçu de la cave cliquable et en lecture seule sur l'Accueil (voir ci-dessous)
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel, et champs facultatifs **lieu d'achat** / **date du dernier achat**
 - **📈 Courbe de garde éditable** : dans la feuille « Options du vin », la courbe de garde (jeunesse, maturation, apogée, déclin) est tracée à partir du millésime, du début d'apogée et de la fin de garde ; un repère « Aujourd'hui » situe le vin, et « ✏️ Ajuster l'estimation de garde » permet de modifier ces années directement (la courbe et le statut du vin se mettent à jour)
-- **🏷️ Étagères nommées et typées** : nom modifiable et **type de vins** facultatif (Rouges, Blancs, Rosés, Pétillants, Mixtes, Champagnes ou texte libre) affichés sur l'étagère dans les deux vues du plan, avec les couleurs réellement rangées (voir ci-dessous)
+- **🏷️ Étagères nommées et typées** : nom modifiable et **type de vins** facultatif (Rouges, Blancs, Rosés, Oranges, Pétillants, Mixtes, Champagnes ou texte libre) affichés sur l'étagère dans les deux vues du plan, avec les couleurs réellement rangées (voir ci-dessous)
 - **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** en SVG fondée sur les vraies zones administratives (Simplemaps / Natural Earth) recentrée sur la région du vin, exploration libre par zone puis par pastille, et appellations personnalisées (voir ci-dessous)
 - **📱 Mobile** : navigation basse, vignettes de stock cliquables → feuille d'options du vin, filtres repliables, carte d'origine plein écran (voir ci-dessous)
 - **🌐 Import depuis le web** : depuis « Ajouter un vin », recherche par nom ou adresse d'une page produit → **aperçu éditable** → ajout à la cave ou ouverture dans le formulaire (voir ci-dessous)
 - **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.10.3 — Nouveau logo, bouton retour du téléphone, PWA iPhone et couleur Orange
+
+### 🍷 Logo premium et minimaliste
+- **Nouveau dessin** : une arche de cave, six bouteilles rangées de face en pyramide (3-2-1) et une bouteille debout, en SVG (`assets/wine-cave-icon.svg`) avec des variantes simplifiées pour les petites tailles.
+- **Partout** : icône de l’exe Windows (16 à 512 px) et favicon, icônes PWA (192, 512, maskable) et **icône de lanceur de l’APK Android** (toutes densités, versions normale, ronde et avant-plan adaptatif, fond `#571226`).
+
+### 📱 Bouton retour du téléphone (Android)
+- Dans l’application Android, le **bouton ou le geste retour** referme la fenêtre ouverte (Options du vin, fiche technique, carte d’origine, import web, photo, souhait, notes, rachat, dégustation, visite guidée) au lieu de quitter l’application ; sans fenêtre ouverte, Android reprend son comportement habituel.
+- Le retour referme toujours la fenêtre **du dessus** ; dans la PWA et le navigateur, le geste retour de la page se comporte de la même façon.
+- Côté natif : `capacitor/native/MainActivity.java` appelle `window.wmRetour()` dans la WebView ; `capacitor/scripts/apply-android.js` (exécuté par la CI avant Gradle) installe l’icône et cette activité.
+
+### 🍎 PWA iPhone et iPad
+- **Installation sur l’écran d’accueil** (Safari → Partager → Sur l’écran d’accueil) avec une **icône Apple 180×180 opaque** dédiée (`apple-touch-icon.png`), précachée pour le hors-ligne, et les métadonnées iOS (nom, plein écran, barre d’état, thème, manifeste avec identifiant stable).
+- **Recherche et import web désactivés sur iPhone et iPad** : la carte « Importer depuis le web » indique « Indisponible sur iPhone et iPad » et renvoie vers le formulaire ou l’application Android ; l’ouverture de l’import, la recherche et la lecture d’une adresse sont bloquées avec un message clair. Ils restent disponibles sur Android, ordinateur et dans l’APK. La détection reconnaît aussi l’iPadOS qui se présente comme un Mac tactile.
+
+### 🍊 Couleur Orange
+- La couleur **Orange** (vin orange, macération) est proposée partout : formulaire, filtres, stock, plan de cave, types d’étagères, quiz « Selon mes envies », carte d’origine et détection automatique à l’import web.
+
+### 📱 Aperçu d’import web sur mobile
+- Les boutons « Ajouter à ma cave » et « Ouvrir dans le formulaire » ne débordent plus sur les informations du vin dans l’aperçu, sur téléphone (≤ 760 px).
+
+### ✅ Tests
+- **21 tests statiques** : `wm-tools/test-static.js` vérifie en plus le bouton retour (API `wmRetour`, pile d’historique, 10 fenêtres, `MainActivity.java`, `apply-android.js` avant Gradle) et la PWA iPhone (icône Apple 180×180 opaque, balises, précache, manifeste, détection iOS et réponses de `WMWeb`).
 
 ## Nouveautés v0.10.2 — Téléchargement facile de l’application Android
 

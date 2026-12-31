@@ -792,8 +792,164 @@ test("téléchargement de l’APK Android : bandeau Import web + carte Paramètr
   assert.match(css, /a\.btn\{text-decoration:none\}/);
 });
 
+test("couleur de vin Orange : formulaires, styles, détection et axes de dégustation", async () => {
+  const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(ROOT, "web", "style.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(ROOT, "web", "app.js"), "utf8");
+
+  // index.html : Orange dans les trois listes de couleur et dans la datalist des étagères.
+  const selFilter = (html.match(/<select id="colorFilter">([\s\S]*?)<\/select>/) || [])[1] || "";
+  const selQw = (html.match(/<select id="qwColor">([\s\S]*?)<\/select>/) || [])[1] || "";
+  const selF = (html.match(/<select id="fColor">([\s\S]*?)<\/select>/) || [])[1] || "";
+  [["Filtre du stock", selFilter], ["Ajout rapide", selQw], ["Formulaire", selF]].forEach((pair) => {
+    assert.ok(pair[1].indexOf("<option>Orange</option>") !== -1, "option Orange dans le select « " + pair[0] + " »");
+    assert.ok(pair[1].indexOf("<option>Rouge</option>") !== -1 && pair[1].indexOf("<option>Pétillant</option>") !== -1, "couleurs existantes conservées (" + pair[0] + ")");
+  });
+  assert.ok(html.indexOf('<option value="Oranges"></option>') !== -1, "datalist des étagères : Oranges");
+
+  // app.js : classes, couleur, palette de bouteille, ordres, quiz, accords, import et axes.
+  assert.ok(appJs.indexOf('Orange:"orange","Pétillant":"petillant"') !== -1, "colorClass");
+  assert.ok(appJs.indexOf('Orange:"#e08a3c"') !== -1, "colorHex");
+  assert.ok(appJs.indexOf('Orange:      { glass:"#d9822f"') !== -1, "palette de bouteille");
+  assert.ok(appJs.indexOf('const colorOrder = ["Rouge", "Blanc", "Rosé", "Orange", "Pétillant"];') !== -1, "ordre Accueil");
+  assert.ok(appJs.indexOf('const order = ["Rouge","Blanc","Rosé","Orange","Pétillant"];') !== -1, "ordre résumé d’étagère");
+  assert.ok(appJs.indexOf('["Orange", "Orange", "🍊", "Ambré et gourmand"]') !== -1, "quiz Selon mes envies");
+  assert.ok(appJs.indexOf('"Blanc, rosé, orange, pétillant · 1 axe"') !== -1, "libellé des axes");
+  assert.ok(appJs.indexOf('const kindChips = ["Rouges","Blancs","Rosés","Oranges","Pétillants","Mixtes","Champagnes"];') !== -1, "chips d’étagère");
+  assert.ok(appJs.indexOf('const colors = ["Rouge", "Blanc", "Rosé", "Orange", "Pétillant"];') !== -1, "aperçu d’import");
+  assert.ok(appJs.indexOf('return "Orange";') !== -1 && appJs.indexOf("vin orange|orange wine|orange|maceration") !== -1, "détection à l’import");
+  assert.ok(appJs.indexOf('const isLightLike = color === "Blanc" || color === "Rosé" || color === "Orange";') !== -1, "ajout rapide : garde courte comme blanc/rosé");
+  assert.ok(appJs.indexOf('colors: ["Blanc", "Rosé", "Orange", "Rouge"]') !== -1, "accord cuisine épicée");
+  // Les tanins ne sont enregistrés que pour les rouges (1 axe pour Orange).
+  assert.ok(appJs.indexOf('const keys = ["fraicheur"].concat(w.color === "Rouge" ? ["tanins"] : []);') !== -1, "Orange sans axe tanins");
+
+  // style.css : variantes .orange à côté des autres couleurs.
+  for (const rule of [".badge.orange{", ".plan-cell.orange{", ".tc-wine-dot.orange{", ".tg-initial.orange{", ".tp-wine-dot.orange{", ".hwr-dot.orange{", ".wish-other-dot.orange{", ".ov-seg.ov-orange,.ov-dot.ov-orange{"]) {
+    assert.ok(css.indexOf(rule) !== -1, "règle CSS " + rule);
+  }
+  // Le correctif mobile du pied de l’aperçu d’import web reste en place.
+  assert.ok(css.indexOf(".web-scroll{overflow:visible;flex:0 0 auto;min-height:auto;padding-right:0}") !== -1, "pas de chevauchement des boutons sur mobile");
+});
+
+test("bouton retour du téléphone : fenêtres refermées par le geste retour ou le bouton Android", async () => {
+  const appJs = fs.readFileSync(path.join(ROOT, "web", "app.js"), "utf8");
+  // app.js : API wmRetour, pile d’historique (pushState/popstate) et observation des fenêtres.
+  assert.ok(appJs.indexOf("window.wmRetour = function(){") !== -1, "API window.wmRetour exposée");
+  assert.ok(appJs.indexOf('history.pushState({ wmRetour: retourSeq }, "")') !== -1, "entrée d’historique par fenêtre ouverte");
+  assert.ok(appJs.indexOf('window.addEventListener("popstate", function(){') !== -1, "gestion du geste retour (popstate)");
+  assert.ok(appJs.indexOf("new MutationObserver(function(){ retourSync(); })") !== -1, "surveillance de l’attribut hidden des fenêtres");
+  assert.ok(appJs.indexOf('attributeFilter: ["hidden"]') !== -1, "observation ciblée sur hidden");
+  assert.ok(appJs.indexOf("retourFermerDessus(true)") !== -1, "fermeture sans history.back après un retour navigateur");
+  assert.ok(appJs.indexOf('history.replaceState(history.state || null, "", "#" + tab)') !== -1, "setTab préserve l’état d’historique");
+  for (const sel of ["#tour", "#webWineModal", "#ficheModal", "#originModal", "#photoLightbox", "#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#wineSheet"]) {
+    assert.ok(appJs.indexOf('sel: "' + sel + '", fermer:') !== -1, "fenêtre prise en charge : " + sel);
+  }
+  assert.equal(appJs.indexOf(String.fromCharCode(96)), -1, "aucun backtick dans app.js");
+  // Activité Android : onBackPressed → window.wmRetour(), sinon comportement Android par défaut.
+  const java = fs.readFileSync(path.join(ROOT, "capacitor", "native", "MainActivity.java"), "utf8");
+  assert.match(java, /package com\.tsenayrode\.winemanager;/);
+  assert.match(java, /public class MainActivity extends BridgeActivity/);
+  assert.match(java, /public void onBackPressed\(\)/);
+  assert.ok(java.indexOf("window.wmRetour&&window.wmRetour()") !== -1, "appel à window.wmRetour() depuis Java");
+  assert.ok(java.indexOf("evaluateJavascript(JS_RETOUR") !== -1, "évaluation dans la WebView");
+  assert.ok(java.indexOf("MainActivity.super.onBackPressed();") !== -1, "sortie normale sans fenêtre ouverte");
+  // Script d’application (CI + local) : icône ET MainActivity.
+  const apply = fs.readFileSync(path.join(ROOT, "capacitor", "scripts", "apply-android.js"), "utf8");
+  assert.ok(apply.indexOf('path.join(ROOT, "native", "MainActivity.java")') !== -1, "source native/MainActivity.java");
+  assert.ok(apply.indexOf("fs.copyFileSync(nativePath, mainJava)") !== -1, "installation dans android/app/src/main/java/<appId>/");
+  assert.ok(apply.indexOf("window.wmRetour") !== -1, "contrôle de l’appel à window.wmRetour");
+  assert.ok(!fs.existsSync(path.join(ROOT, "capacitor", "scripts", "apply-icon.js")), "ancien script apply-icon.js remplacé");
+  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
+  assert.ok(yml.indexOf("run: node scripts/apply-android.js") !== -1, "CI : apply-android.js avant Gradle");
+  assert.ok(yml.indexOf("apply-icon.js") === -1, "CI : plus de référence à apply-icon.js");
+  assert.ok(yml.indexOf("apply-android.js") < yml.indexOf("assembleDebug --no-daemon"), "personnalisations appliquées avant la compilation Gradle");
+  const capReadme = fs.readFileSync(path.join(ROOT, "capacitor", "README.md"), "utf8");
+  assert.ok(capReadme.indexOf("native/MainActivity.java") !== -1, "README capacitor : MainActivity.java");
+  assert.ok(capReadme.indexOf("scripts/apply-android.js") !== -1 && capReadme.indexOf("apply-icon.js") === -1, "README capacitor : apply-android.js");
+});
+
+test("PWA iPhone : icône Apple 180×180 opaque, métadonnées iOS et import web désactivé sur iOS", async () => {
+  const zlib = require("zlib");
+  const build = fs.readFileSync(path.join(ROOT, "wm-tools", "build-mobile.js"), "utf8");
+  const sw = fs.readFileSync(path.join(ROOT, "mobile", "sw.js"), "utf8");
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "mobile", "manifest.webmanifest"), "utf8"));
+  const appJs = fs.readFileSync(path.join(ROOT, "web", "app.js"), "utf8");
+  const wmWeb = fs.readFileSync(path.join(ROOT, "mobile", "wm-web.js"), "utf8");
+
+  // Icône Apple dédiée : PNG 180×180 RGBA 8 bits entièrement opaque (iOS applique son propre masque).
+  const ico = fs.readFileSync(path.join(ROOT, "mobile", "apple-touch-icon.png"));
+  assert.equal(ico.readUInt32BE(16), 180); assert.equal(ico.readUInt32BE(20), 180);
+  assert.equal(ico[24], 8); assert.equal(ico[25], 6); assert.equal(ico[28], 0);
+  let off = 8; const idat = [];
+  while (off < ico.length) { const len = ico.readUInt32BE(off), type = ico.toString("ascii", off + 4, off + 8); if (type === "IDAT") idat.push(ico.subarray(off + 8, off + 8 + len)); off += 12 + len; }
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const stride = 180 * 4; let prev = Buffer.alloc(stride), cur = Buffer.alloc(stride), minAlpha = 255;
+  for (let y = 0; y < 180; y++) {
+    const ft = raw[y * (stride + 1)], line = raw.subarray(y * (stride + 1) + 1, y * (stride + 1) + 1 + stride);
+    for (let x = 0; x < stride; x++) {
+      const a = x >= 4 ? cur[x - 4] : 0, up = prev[x], c = x >= 4 ? prev[x - 4] : 0; let v = line[x];
+      if (ft === 1) v += a; else if (ft === 2) v += up; else if (ft === 3) v += Math.floor((a + up) / 2);
+      else if (ft === 4) { const p = a + up - c, pa = Math.abs(p - a), pb = Math.abs(p - up), pc = Math.abs(p - c); v += (pa <= pb && pa <= pc) ? a : (pb <= pc ? up : c); }
+      cur[x] = v & 255;
+    }
+    for (let x = 3; x < stride; x += 4) if (cur[x] < minAlpha) minAlpha = cur[x];
+    const t = prev; prev = cur; cur = t;
+  }
+  assert.equal(minAlpha, 255, "icône Apple sans transparence");
+
+  // Build mobile : icône Apple déclarée dans le <head>, fichier requis et précaché par le service worker.
+  assert.ok(build.indexOf('"apple-touch-icon.png"') !== -1, "apple-touch-icon.png dans REQUIRED_MOBILE_FILES");
+  assert.ok(build.indexOf('<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">') !== -1, "balise apple-touch-icon 180×180");
+  assert.ok(build.indexOf('"apple-mobile-web-app-title"') !== -1 && build.indexOf('"apple-mobile-web-app-capable"') !== -1, "métadonnées iOS");
+  assert.ok(build.indexOf("apple-mobile-web-app-status-bar-style") !== -1, "barre d’état iOS");
+  assert.ok(sw.indexOf('"apple-touch-icon.png"') !== -1, "apple-touch-icon.png dans APP_SHELL");
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.id, "./");
+  assert.ok(manifest.icons.some(i => i.sizes === "512x512" && i.purpose === "any"), "icône 512 du manifeste");
+
+  // app.js : détection iPhone/iPad/iPod + iPadOS tactile, import web désactivé sur iOS.
+  assert.match(appJs, /function estAppareilIOS\(\)\{/);
+  assert.ok(appJs.indexOf("/iPhone|iPad|iPod/i.test(ua)") !== -1, "détection iPhone/iPad/iPod");
+  assert.ok(appJs.indexOf("Number(navigator.maxTouchPoints) > 1") !== -1, "détection iPadOS (Mac tactile)");
+  assert.match(appJs, /function importWebDisponible\(\)\{\s*return !\(estAppareilIOS\(\) && !estApplicationAndroid\(\)\);\s*\}/);
+  assert.ok(appJs.indexOf("function configurerImportWebIOS(){") !== -1 && appJs.indexOf("  configurerImportWebIOS();") !== -1, "carte Import web adaptée au démarrage");
+  const posOuvrir = appJs.indexOf("function openWebImportModal(tab){"), posRech = appJs.indexOf("async function webRunSearch(q){"), posUrl = appJs.indexOf("async function webFetchUrl(url){");
+  assert.ok(appJs.slice(posOuvrir, posOuvrir + 260).indexOf("if (!importWebDisponible())") !== -1, "ouverture de l’import web bloquée sur iOS");
+  assert.ok(appJs.slice(posRech, posRech + 220).indexOf("if (!importWebDisponible())") !== -1, "recherche web bloquée sur iOS");
+  assert.ok(appJs.slice(posUrl, posUrl + 220).indexOf("if (!importWebDisponible())") !== -1, "lecture d’URL bloquée sur iOS");
+
+  // wm-web.js : même détection, available() faux sur iOS sans Capacitor, message dédié.
+  assert.ok(wmWeb.indexOf("function estIOS() {") !== -1, "estIOS dans wm-web.js");
+  assert.ok(wmWeb.indexOf('var MSG_IOS = "La recherche web et l’import de page ne sont pas disponibles sur iPhone et iPad.";') !== -1, "message iOS");
+  assert.ok(wmWeb.indexOf("function available() { return !!(pluginHttp() || fetchNatif) && (!!pluginHttp() || !estIOS()); }") !== -1, "available() faux sur iOS");
+  assert.ok(wmWeb.indexOf("if (!http && estIOS()) return Promise.resolve({ ok: false, error: MSG_IOS });") !== -1, "search bloquée sur iOS");
+  assert.ok(wmWeb.indexOf("if (!pluginHttp() && estIOS()) return Promise.resolve({ ok: false, error: MSG_IOS });") !== -1, "fetch bloqué sur iOS");
+  assert.equal(wmWeb.indexOf(String.fromCharCode(96)), -1, "aucun backtick dans wm-web.js");
+
+  // Comportement réel de WMWeb.available() dans un contexte VM (iPhone, iPadOS, Android, PC).
+  function chargerWmWeb(ua, maxTouchPoints) {
+    const sandbox = { console: { log: function () {}, warn: function () {}, error: function () {} }, navigator: { userAgent: ua, maxTouchPoints: maxTouchPoints || 0 } };
+    sandbox.window = sandbox; sandbox.window.fetch = function () { return Promise.resolve(); }; sandbox.fetch = sandbox.window.fetch;
+    vm.runInNewContext(wmWeb, sandbox, { filename: "wm-web.js" });
+    return sandbox.WMWeb;
+  }
+  const UA_IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+  assert.equal(chargerWmWeb(UA_IPHONE).available(), false, "iPhone : import web indisponible");
+  assert.equal(chargerWmWeb("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", 5).available(), false, "iPadOS (Mac tactile) : import web indisponible");
+  assert.equal(chargerWmWeb("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", 0).available(), true, "Mac sans tactile : import web disponible");
+  assert.equal(chargerWmWeb("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36").available(), true, "Android : import web disponible");
+  assert.equal(chargerWmWeb("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36").available(), true, "PC : import web disponible");
+  const wmIos = chargerWmWeb(UA_IPHONE);
+  const rIos = await wmIos.search({ q: "Château Margaux" });
+  assert.equal(rIos.ok, false); assert.equal(rIos.error, "La recherche web et l’import de page ne sont pas disponibles sur iPhone et iPad.");
+  const rIos2 = await wmIos.fetch({ url: "https://example.com/vin" });
+  assert.equal(rIos2.ok, false); assert.equal(rIos2.error, rIos.error);
+});
+
 // ---------------------------------------------------------------------------
 // Exécution
+// ---------------------------------------------------------------------------
+
 // ---------------------------------------------------------------------------
 (async function run() {
   console.log("Wine Manager — test du shim statique mobile (version " + VERSION + ", Node " + process.version + ")");

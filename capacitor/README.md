@@ -31,6 +31,9 @@ L’APK se trouve dans `android/app/build/outputs/apk/debug/app-debug.apk`. Sous
 - `capacitor.config.json` : identifiant `com.tsenayrode.winemanager`, nom « Wine Manager », `webDir: "www"`, schéma `https`, plugin `CapacitorHttp` activé.
 - `scripts/prepare-web.js` : exécute `wm-tools/build-mobile.js`, vérifie `wm-web.js`, l’ordre des scripts (`wm-web.js` → `wm-static.js` → application) et `APP_SHELL`, puis remplace `www/` par une copie propre de `dist-mobile/`.
 - `scripts/build-apk.js` : lance Gradle (`assembleDebug --no-daemon`) dans `android/`.
+- `resources/mipmap-*` : icônes de lancement pré-générées (logo Wine Manager : `ic_launcher.png` carrée arrondie, `ic_launcher_round.png` ronde, `ic_launcher_foreground.png` transparente pour l’icône adaptative, 5 densités).
+- `native/MainActivity.java` : activité principale (remplace le gabarit Capacitor). Le bouton retour du téléphone appelle `window.wmRetour()` (défini dans `web/app.js`) qui referme la fenêtre superposée ouverte ; s’il n’y en a pas, l’application se ferme normalement.
+- `scripts/apply-android.js` : après `cap add android` / `cap sync android`, copie les icônes dans `android/app/src/main/res/`, écrit le fond bordeaux (`#571226`), les icônes adaptatives `mipmap-anydpi-v26/ic_launcher{,_round}.xml` et installe `native/MainActivity.java` dans `android/app/src/main/java/com/tsenayrode/winemanager/`. Appelé par la CI avant Gradle ; à lancer aussi localement avant `npm run build:apk`.
 - `www/` et `android/` sont générés et ignorés par git (`.gitignore`). Le workflow `.github/workflows/android.yml` crée `android/` à chaque compilation.
 
 ## Note

@@ -4,6 +4,7 @@
   "description": "Votre cave à vin dans le navigateur : stock, dégustations, plan de cave et fiches techniques. Données locales, sans compte ni serveur.",
   "lang": "fr",
   "dir": "ltr",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

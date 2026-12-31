@@ -150,7 +150,7 @@
         <div class="stock-filters" id="stockFilters">
           <label class="field inline"><span>Couleur</span>
             <select id="colorFilter">
-              <option value="Tous">Toutes</option><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option>
+              <option value="Tous">Toutes</option><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Orange</option><option>Pétillant</option>
             </select>
           </label>
           <label class="check" id="sortUrgentWrap"><input type="checkbox" id="sortUrgent" checked> Urgents d’abord</label>
@@ -289,7 +289,7 @@
               <label class="field"><span>Nom du vin *</span><input id="qwName" required placeholder="Ex. Château Margaux" maxlength="120"></label>
               <div class="grid-3">
                 <label class="field"><span>Millésime</span><input id="qwVintage" type="number" min="1900" max="2100" value="2021"></label>
-                <label class="field"><span>Couleur</span><select id="qwColor"><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option></select></label>
+                <label class="field"><span>Couleur</span><select id="qwColor"><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Orange</option><option>Pétillant</option></select></label>
                 <label class="field"><span>Région</span><input id="qwRegion" placeholder="Ex. Bordeaux" list="regionListQw" autocomplete="off"><datalist id="regionListQw"></datalist></label>
               </div>
               <div class="grid-2">
@@ -369,7 +369,7 @@
             <div id="shelfEditor"></div>
             <h4>📍 Où est chaque vin ?</h4>
             <div id="planLegend"></div>
-            <datalist id="shelfKindList"><option value="Rouges"></option><option value="Blancs"></option><option value="Rosés"></option><option value="Pétillants"></option><option value="Mixtes"></option><option value="Champagnes"></option><option value="Rouges de garde"></option><option value="Blancs secs"></option><option value="Vins de garde"></option><option value="À boire vite"></option><option value="À boire jeune"></option><option value="Grandes bouteilles"></option></datalist>
+            <datalist id="shelfKindList"><option value="Rouges"></option><option value="Blancs"></option><option value="Rosés"></option><option value="Oranges"></option><option value="Pétillants"></option><option value="Mixtes"></option><option value="Champagnes"></option><option value="Rouges de garde"></option><option value="Blancs secs"></option><option value="Vins de garde"></option><option value="À boire vite"></option><option value="À boire jeune"></option><option value="Grandes bouteilles"></option></datalist>
           </aside>
         </div>
       </div>
@@ -395,7 +395,7 @@
         </div>
         <div class="grid-3">
           <label class="field"><span>Millésime</span><input id="fVintage" type="number" value="2021"></label>
-          <label class="field"><span>Couleur</span><select id="fColor"><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Pétillant</option></select></label>
+          <label class="field"><span>Couleur</span><select id="fColor"><option>Rouge</option><option>Blanc</option><option>Rosé</option><option>Orange</option><option>Pétillant</option></select></label>
           <label class="field"><span>Forme de la bouteille</span><select id="fShape">
             <option value="auto">Auto (selon la région)</option>
             <option value="alsace">Flûte alsacienne</option>

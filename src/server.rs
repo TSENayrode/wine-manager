@@ -258,7 +258,7 @@ fn api_add_tasting(body: &str) -> String {
     let score = |key: &str, default: f32, max: f32| -> f32 {
         (v[key].as_f64().unwrap_or(default as f64) as f32).clamp(0.0, max)
     };
-    // Les tanins ne sont enregistrés que pour les vins rouges (les blancs, rosés et pétillants n'en ont pas)
+    // Les tanins ne sont enregistrés que pour les vins rouges (les blancs, rosés, oranges et pétillants n'en ont pas)
     let is_red = d.wines.iter().find(|w| same_id(w.id, wine_id)).map(|w| w.color == "Rouge").unwrap_or(true);
     let t = Tasting {
         id, wine_id, wine_name, date: today(),

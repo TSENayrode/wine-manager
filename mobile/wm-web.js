@@ -36,6 +36,17 @@
   var MARGE_TIMEOUT_MS = 5000;
 
   var MSG_INDISPO = "La recherche web et l’import de page ne sont pas disponibles dans ce navigateur. Vérifiez votre connexion, puis rechargez la page.";
+  var MSG_IOS = "La recherche web et l’import de page ne sont pas disponibles sur iPhone et iPad.";
+  // iPhone / iPad (Safari ou PWA) : sans le plugin natif Capacitor, les requêtes vers d’autres sites sont
+  // bloquées par le navigateur (CORS) ; la recherche web et l’import y sont donc désactivés (voir app.js).
+  function estIOS() {
+    try {
+      var ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+      if (/iPhone|iPad|iPod/i.test(ua)) return true;
+      if (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints) > 1) return true;
+    } catch (e) {}
+    return false;
+  }
   var MSG_ECHEC_WIKIPEDIA = "La recherche n’a pas abouti (vérifiez la connexion). Vous pouvez aussi coller directement l’adresse de la page dans l’onglet « Adresse d’une page ».";
   var MSG_RESEAU_NAVIGATEUR = "Impossible de lire cette page depuis le navigateur (le site bloque peut-être les requêtes extérieures). L’application Android Wine Manager peut importer n’importe quelle page.";
   var MSG_REQUETE_VIDE = "Indiquez ce que vous cherchez.";
@@ -81,7 +92,7 @@
     return null;
   }
 
-  function available() { return !!(pluginHttp() || fetchNatif); }
+  function available() { return !!(pluginHttp() || fetchNatif) && (!!pluginHttp() || !estIOS()); }
 
   // ---------------------------------------------------------------------------
   // Petits utilitaires texte
@@ -1312,6 +1323,7 @@
   // Recherche web : body { q }. Renvoie { results, engine } ou { ok:false, error }.
   function search(body) {
     var http = pluginHttp();
+    if (!http && estIOS()) return Promise.resolve({ ok: false, error: MSG_IOS });
     if (!http && !fetchNatif) return Promise.resolve({ ok: false, error: MSG_INDISPO });
     var v = corpsObjet(body);
     var query = typeof v.q === "string" ? v.q.trim() : "";
@@ -1365,6 +1377,7 @@
 
   // Import de page : body { url }. Renvoie { ok:true, …champs extraits } ou { ok:false, error }.
   function fetchPage(body) {
+    if (!pluginHttp() && estIOS()) return Promise.resolve({ ok: false, error: MSG_IOS });
     if (!pluginHttp() && !fetchNatif) return Promise.resolve({ ok: false, error: MSG_INDISPO });
     var v = corpsObjet(body);
     var raw = typeof v.url === "string" ? v.url : "";

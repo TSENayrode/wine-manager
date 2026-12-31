@@ -43,8 +43,8 @@ function wineStatus(w) {
   return { text: "Hors fenêtre — à boire en priorité", cls: "late", urgent: true, ready: false };
 }
 function isUrgent(w){ return wineStatus(w).urgent; }
-function colorClass(c){ return {Rouge:"rouge",Blanc:"blanc","Rosé":"rose","Pétillant":"petillant"}[c] || "rouge"; }
-function colorHex(c){ return {Rouge:"#8a1c34",Blanc:"#e9c46a","Rosé":"#dd7f8a","Pétillant":"#e3c94f"}[c] || "#8a1c34"; }
+function colorClass(c){ return {Rouge:"rouge",Blanc:"blanc","Rosé":"rose",Orange:"orange","Pétillant":"petillant"}[c] || "rouge"; }
+function colorHex(c){ return {Rouge:"#8a1c34",Blanc:"#e9c46a","Rosé":"#dd7f8a",Orange:"#e08a3c","Pétillant":"#e3c94f"}[c] || "#8a1c34"; }
 // ---- Bouteilles par région : silhouettes SVG soignées ----
 const SHAPE_NAMES = { alsace:"Flûte alsacienne", bordelaise:"Bordelaise", bourgogne:"Bourgogne", champagne:"Champagne", provence:"Provençale", flute:"Flûte italienne" };
 function shapeForWine(w){
@@ -70,6 +70,7 @@ function bottleSVG(w, hPx){
     Rouge:       { glass:"#5c1327", dark:"#360a17", light:"#93304a", shine:"#ffffff" },
     Blanc:       { glass:"#c9a24d", dark:"#8d6a28", light:"#f0d68c", shine:"#fffbea" },
     "Rosé":      { glass:"#dc8590", dark:"#a45a66", light:"#f7bfc6", shine:"#ffffff" },
+    Orange:      { glass:"#d9822f", dark:"#8f4d17", light:"#f4bd85", shine:"#fff7ea" },
     "Pétillant": { glass:"#d3ad52", dark:"#91712b", light:"#f5de93", shine:"#fffdf0" },
   }[w.color] || { glass:"#5c1327", dark:"#360a17", light:"#93304a", shine:"#ffffff" };
   // Silhouettes dans un viewBox 44 × 132 (axe central x = 22). Chaque forme a son col, ses épaules et son étiquette.
@@ -209,7 +210,7 @@ function setTab(tab){
   $("#pageTitle").textContent = pair[0];
   $("#pageSub").textContent = pair[1];
   setSidebarOpen(false);
-  try{ if (history.replaceState) history.replaceState(null, "", "#" + tab); }catch(e){}
+  try{ if (history.replaceState) history.replaceState(history.state || null, "", "#" + tab); }catch(e){}
   window.scrollTo({top:0, behavior:"smooth"});
 }
 // Ouvre ou ferme le menu latéral (tiroir sur mobile) et son voile
@@ -301,7 +302,7 @@ function renderHome(){
   }
 
   // --- Carte « Votre cave en un coup d’œil » : barres empilées + légende + mini-plan ---
-  const colorOrder = ["Rouge", "Blanc", "Rosé", "Pétillant"];
+  const colorOrder = ["Rouge", "Blanc", "Rosé", "Orange", "Pétillant"];
   const colorTotals = colorOrder.map(c => ({ label: c, n: inStock.filter(w => w.color === c).reduce((a,w)=>a+w.quantity,0), cls: "ov-" + colorClass(c) })).filter(x => x.n > 0);
   const totalIn = colorTotals.reduce((a,x)=>a+x.n,0);
   if (totalIn){
@@ -924,7 +925,7 @@ const WISH_PAIRINGS = [
   { id: "charcuterie", label: "Charcuterie & fromages", ico: "🧀", words: ["charcuterie", "jambon", "saucisson", "fromage", "fromages", "comte", "roquefort", "camembert", "brie", "affine"], colors: ["Rouge", "Blanc"] },
   { id: "poisson", label: "Poisson & fruits de mer", ico: "🐟", words: ["poisson", "poissons", "saumon", "thon", "cabillaud", "colin", "dorade", "bar", "truite", "crevette", "crevettes", "huitre", "huitres", "fruits de mer", "coquillage", "coquillages", "sushi", "fruits de mer"], colors: ["Blanc", "Rosé", "Pétillant"] },
   { id: "apero", label: "Apéritif & fête", ico: "🥂", words: ["aperitif", "apero", "fete", "celebration", "bulles", "champagne", "cocktail", "anniversaire", "mariage"], colors: ["Pétillant", "Blanc", "Rosé"] },
-  { id: "cuisine-epicee", label: "Cuisine épicée & exotique", ico: "🌶️", words: ["epice", "epicee", "curry", "indien", "indienne", "mexicain", "mexicaine", "tajine", "asiatique", "wok", "sushi", "couscous", "paprika", "harissa", "piment"], colors: ["Blanc", "Rosé", "Rouge"] },
+  { id: "cuisine-epicee", label: "Cuisine épicée & exotique", ico: "🌶️", words: ["epice", "epicee", "curry", "indien", "indienne", "mexicain", "mexicaine", "tajine", "asiatique", "wok", "sushi", "couscous", "paprika", "harissa", "piment"], colors: ["Blanc", "Rosé", "Orange", "Rouge"] },
   { id: "dessert", label: "Dessert & foie gras", ico: "🍰", words: ["dessert", "gateau", "foie gras", "tarte", "chocolat", "fruit", "fruits", "miel", "confiture", "creme brulee", "sorbet"], colors: ["Pétillant", "Blanc"] },
   { id: "vegetarien", label: "Légumes & salades", ico: "🥗", words: ["legume", "legumes", "salade", "vrai", "pates", "riz", "risotto", "gratin", "soupe", "veloute", "omelette", "quiche", "vegetarien", "vegetarienne"], colors: ["Blanc", "Rosé", "Rouge"] },
 ];
@@ -1064,7 +1065,7 @@ function renderWishModal(){
     let qHtml = "", opts = "", canNext = true, nextLabel = "Voir le résultat →";
     if (wishStep === 0){
       qHtml = '<span class="wish-q-kicker">Étape 1 sur 4</span><h4 class="wish-q">Quelle couleur de vin ?</h4>';
-      const colors = [["Tous", "Peu importe", "✨", "Toutes les couleurs"], ["Rouge", "Rouge", "🍷", "Puissant ou fruité"], ["Blanc", "Blanc", "🥂", "Vif ou gras"], ["Rosé", "Rosé", "🌸", "Frais et léger"], ["Pétillant", "Pétillant", "🍾", "Bulles et fête"]];
+      const colors = [["Tous", "Peu importe", "✨", "Toutes les couleurs"], ["Rouge", "Rouge", "🍷", "Puissant ou fruité"], ["Blanc", "Blanc", "🥂", "Vif ou gras"], ["Rosé", "Rosé", "🌸", "Frais et léger"], ["Orange", "Orange", "🍊", "Ambré et gourmand"], ["Pétillant", "Pétillant", "🍾", "Bulles et fête"]];
       opts = colors.map(c => '<button type="button" class="wish-opt' + (wishAnswers.color === c[0] ? " active" : "") + '" data-wish-set="color" data-value="' + c[0] + '"><span class="wo-ico">' + c[2] + '</span><b>' + c[1] + '</b><span class="wo-sub">' + c[3] + '</span></button>').join("");
     } else if (wishStep === 1){
       qHtml = '<span class="wish-q-kicker">Étape 2 sur 4</span><h4 class="wish-q">Quels arômes vous font envie ? <small>plusieurs choix possibles</small></h4>';
@@ -1362,6 +1363,28 @@ function estApplicationAndroid(){
     }
     return false;
   }catch(e){ return false; }
+}
+// Vrai sur iPhone / iPad / iPod (Safari ou PWA), y compris l’iPadOS qui se présente comme un Mac tactile.
+function estAppareilIOS(){
+  try{
+    const ua = (navigator && navigator.userAgent) || "";
+    if (/iPhone|iPad|iPod/i.test(ua)) return true;
+    if (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints) > 1) return true;
+  }catch(e){}
+  return false;
+}
+// Recherche web et import de page : désactivés sur iPhone/iPad (Safari/PWA), car ces navigateurs bloquent
+// la lecture des autres sites (CORS) et la recherche n’y sert donc à rien. Ils restent actifs sur ordinateur
+// (serveur Rust), sur Android (navigateur ou APK) et dans une éventuelle application native iOS.
+function importWebDisponible(){
+  return !(estAppareilIOS() && !estApplicationAndroid());
+}
+// Sur iPhone/iPad : la carte « Importer depuis le web » de l’onglet Ajouter explique l’indisponibilité.
+function configurerImportWebIOS(){
+  if (importWebDisponible()) return;
+  const card = $("#importCard"); if (!card) return;
+  card.innerHTML = '<div class="card-head"><h3>🌐 Importer depuis le web</h3><span class="muted">Indisponible sur iPhone et iPad</span></div>'
+    + '<p class="hint">La recherche et l’import depuis le web ne sont pas proposés sur iPhone et iPad : Safari bloque la lecture des autres sites. Renseignez le vin avec le formulaire ci-dessous, ou utilisez l’application Android (APK) qui propose la recherche web complète.</p>';
 }
 // Bandeau « Recherche web complète sur Android » (fenêtre Import web) et carte « Application Android » (Paramètres) :
 // visibles uniquement dans la version navigateur/PWA, jamais sur PC (WM_STATIC absent) ni dans l’APK (natif).
@@ -1739,7 +1762,7 @@ function renderProfile(){
 function syncProfileVisibility(){
   const red = isRedWine(activeTastingWine());
   const kind = $("#profileKind");
-  if (kind) kind.textContent = red ? "Rouge · 2 axes" : "Blanc, rosé, pétillant · 1 axe";
+  if (kind) kind.textContent = red ? "Rouge · 2 axes" : "Blanc, rosé, orange, pétillant · 1 axe";
   const hint = $("#profileHint");
   if (hint) hint.textContent = red
     ? "Un seul curseur pour l’équilibre : glissez-le vers l’Onctuosité (à gauche) ou la Fraîcheur (à droite) — jamais les deux à la fois. La branche Tanins descend du centre."
@@ -2154,7 +2177,7 @@ function shelfHasWine(sh, wineId){
 function shelfColorSummary(sh){
   const wines = shelfPlacedWines(sh);
   if (!wines.length) return "";
-  const order = ["Rouge","Blanc","Rosé","Pétillant"];
+  const order = ["Rouge","Blanc","Rosé","Orange","Pétillant"];
   const counts = {};
   wines.forEach(w=>{ const c = (w.color || "Autre").trim() || "Autre"; counts[c] = (counts[c] || 0) + 1; });
   return Object.keys(counts).sort((a,b)=>{
@@ -2973,7 +2996,7 @@ function renderShelfEditor(){
     + allWalls().map(w=>'<option value="' + esc(w.id) + '"' + (sh.wall_id === w.id ? " selected" : "") + '>' + (w.builtin ? "🧱 " : "🧱 ") + esc(w.label) + (w.builtin ? "" : " (ajouté)") + '</option>').join("");
   const placedWines = shelfPlacedWines(sh), placedGroups = groupWineList(placedWines);
   const colorSum = shelfColorSummary(sh);
-  const kindChips = ["Rouges","Blancs","Rosés","Pétillants","Mixtes","Champagnes"];
+  const kindChips = ["Rouges","Blancs","Rosés","Oranges","Pétillants","Mixtes","Champagnes"];
   box.innerHTML = '<div class="shelf-editor-card"><h4>⚙️ ' + esc(sh.label) + '</h4>'
     + '<label class="field"><span>Nom de l’étagère</span><input type="text" id="shLabel" maxlength="40" placeholder="Ex. Rouges de garde, Blancs, Casier du fond…" value="' + esc(sh.label).replace(/"/g,"&quot;") + '"></label>'
     + '<label class="field"><span>Type de vins <small>(facultatif)</small></span><input type="text" id="shKind" list="shelfKindList" maxlength="40" placeholder="Ex. Rouges de garde, Champagne, À boire vite…" value="' + esc(sh.kind || "").replace(/"/g,"&quot;") + '"></label>'
@@ -3343,6 +3366,7 @@ async function saveFiche(){
 // ---------- Import web : recherche / URL → aperçu éditable → ajout à la cave ----------
 let webFetchData = null;
 function openWebImportModal(tab){
+  if (!importWebDisponible()){ toast("L’import depuis le web n’est pas disponible sur iPhone et iPad.", true); return; }
   const m = $("#webWineModal"); if (!m) return;
   m.hidden = false;
   syncBodyScroll();
@@ -3365,6 +3389,7 @@ function webSetTab(tab){
 function webGuessColor(text){
   const t = " " + norm(text) + " ";
   if (/\b(champagne|cremant|petillant|prosecco|spumante|cava|mousseux|sparkling|blanc de blancs|blanc de noirs|effervescent)\b/.test(t)) return "Pétillant";
+  if (/\b(vin orange|orange wine|orange|maceration|macere|maceres|skin contact|amphore|amphora|ramato)\b/.test(t)) return "Orange";
   if (/\b(rose|roses|rosado|rosato)\b/.test(t)) return "Rosé";
   if (/\b(blanc|blancs|white)\b/.test(t)) return "Blanc";
   return "Rouge";
@@ -3383,6 +3408,7 @@ function webSyncLists(){
   fillDatalist("webAocList", uniqSortedFr(aocs));
 }
 async function webRunSearch(q){
+  if (!importWebDisponible()){ toast("La recherche web n’est pas disponible sur iPhone et iPad.", true); return; }
   const box = $("#webSearchResults"), hint = $("#webSearchHint"), btn = $("#webSearchBtn");
   q = (q || "").trim();
   if (!q){ if (hint) hint.textContent = "Indiquez ce que vous cherchez (nom du vin, producteur, millésime…)."; return; }
@@ -3408,6 +3434,7 @@ async function webRunSearch(q){
   } finally { if (btn){ btn.disabled = false; btn.textContent = "Rechercher"; } }
 }
 async function webFetchUrl(url){
+  if (!importWebDisponible()){ toast("L’import depuis le web n’est pas disponible sur iPhone et iPad.", true); return; }
   const btn = $("#webFetchBtn"), hint = $("#webUrlHint"), sbtn = $("#webSearchBtn");
   url = (url || "").trim();
   if (!/^https?:\/\//i.test(url)){
@@ -3443,7 +3470,7 @@ function webFillPreview(r){
   const price = (rawPrice !== "" && isFinite(rawPrice) && (cur === "" || cur === "EUR" || cur === "€")) ? rawPrice : "";
   const base = r.final_url || r.url || "";
   let host = ""; try { host = new URL(base).hostname.replace(/^www\./, ""); } catch(e){}
-  const colors = ["Rouge", "Blanc", "Rosé", "Pétillant"];
+  const colors = ["Rouge", "Blanc", "Rosé", "Orange", "Pétillant"];
   let h = '<div class="web-preview-head"><h4>👁️ Aperçu à vérifier</h4><span class="hint">Source : ' + esc(r.site || host || "page web") + (base ? ' — <a href="' + esc(base) + '" target="_blank" rel="noopener noreferrer">ouvrir la page ↗</a>' : "") + '</span></div>';
   h += '<div class="web-grid">';
   h += '<label class="field web-col2"><span>Nom du vin *</span><input id="wName" type="text" maxlength="120" value="' + esc(r.wine_name || r.title || "") + '"></label>';
@@ -3581,7 +3608,7 @@ document.addEventListener("DOMContentLoaded", ()=>{
       if (!name){ toast("Le nom du vin est obligatoire", true); return; }
       const year = Number(state.year || new Date().getFullYear());
       const color = $("#qwColor").value || "Rouge";
-      const isWhiteLike = color === "Blanc" || color === "Rosé";
+      const isLightLike = color === "Blanc" || color === "Rosé" || color === "Orange";
       const oQw = geoDetectOrigin([($("#qwRegion").value || ""), name, ($("#qwProducer").value || "")].join(" "));
       const payload = {
         name, color,
@@ -3592,8 +3619,8 @@ document.addEventListener("DOMContentLoaded", ()=>{
         aoc: oQw.aoc || "",
         quantity: Math.max(0, Number($("#qwQty").value || 0)),
         price: 0,
-        apogee_start: year + (isWhiteLike ? 1 : 2),
-        drink_until: year + (isWhiteLike ? 4 : 8),
+        apogee_start: year + (isLightLike ? 1 : 2),
+        drink_until: year + (isLightLike ? 4 : 8),
       };
       const btn = $("#qwSubmit"); if (btn) btn.disabled = true;
       try{
@@ -3807,6 +3834,7 @@ document.addEventListener("DOMContentLoaded", ()=>{
   }
   // --- Paramètres : thèmes + mises à jour + téléchargement Android (PWA) ---
   afficherTelechargementApk();
+  configurerImportWebIOS();
   renderThemeGrid();
   const subBtn = $("#sideUpdateBtn"); if (subBtn) subBtn.onclick = ()=> openSettingsUpdates();
   const ucb = $("#updateCheckBtn"); if (ucb) ucb.onclick = ()=> checkForUpdates(true, false);
@@ -4001,3 +4029,94 @@ function layoutTour(scrollFirst){
     spot.hidden = true;
   }
 }
+
+// ================= Retour du téléphone (bouton retour Android / geste retour) =================
+// Chaque fenêtre superposée ouverte ajoute une entrée dans l’historique du navigateur ou de la WebView.
+// Le geste retour (popstate) ou le bouton retour Android (MainActivity appelle window.wmRetour) referme
+// la fenêtre du dessus au lieu de quitter la page ou l’application ; sans fenêtre ouverte, le
+// comportement normal reprend (retour de page / sortie de l’application).
+let retourPile = [];            // entrées d’historique ajoutées par l’app : { el, histo }
+let retourIgnorer = 0;          // retours d’historique déclenchés par l’app elle-même (à ignorer)
+let retourSansBack = [];        // fenêtres refermées par un retour déjà effectué (pas de history.back())
+let retourSeq = 0;
+let retourPret = false;
+
+function retourCouches(){
+  return [
+    { sel: "#tour", fermer: closeTour },
+    { sel: "#webWineModal", fermer: closeWebImportModal },
+    { sel: "#ficheModal", fermer: closeFicheModal },
+    { sel: "#originModal", fermer: function(){ if (window.Geo && Geo.closeOrigin) Geo.closeOrigin(); } },
+    { sel: "#photoLightbox", fermer: closeLightbox },
+    { sel: "#wishModal", fermer: closeWishModal },
+    { sel: "#notesModal", fermer: closeNotesModal },
+    { sel: "#rebuyModal", fermer: closeRebuyModal },
+    { sel: "#tastePicker", fermer: closeTastePicker },
+    { sel: "#wineSheet", fermer: closeWineSheet }
+  ];
+}
+function retourPileIndex(el){
+  for (let i = retourPile.length - 1; i >= 0; i--){ if (retourPile[i].el === el) return i; }
+  return -1;
+}
+// Ferme la fenêtre visible du dessus (la plus haute dans l’empilement, puis la plus basse dans la page).
+function retourFermerDessus(parHistorique){
+  let meilleure = null, zMax = -1, elMax = null;
+  retourCouches().forEach(function(c){
+    const el = document.querySelector(c.sel);
+    if (!el || el.hidden) return;
+    let z = 0;
+    try{ z = parseInt(getComputedStyle(el).zIndex, 10) || 0; }catch(e){}
+    const auDessus = !meilleure || z > zMax || (z === zMax && !!(elMax.compareDocumentPosition(el) & 4));
+    if (auDessus){ meilleure = c; zMax = z; elMax = el; }
+  });
+  if (!meilleure) return false;
+  if (parHistorique) retourSansBack.push(elMax);
+  try{ meilleure.fermer(); }catch(e){}
+  return true;
+}
+// Réconcilie la pile d’historique avec les fenêtres réellement visibles.
+function retourSync(){
+  if (!retourPret) return;
+  // 1) fenêtres refermées : on retire leur entrée d’historique
+  retourCouches().forEach(function(c){
+    const el = document.querySelector(c.sel); if (!el || !el.hidden) return;
+    const k = retourSansBack.indexOf(el);
+    const parRetour = k >= 0; if (parRetour) retourSansBack.splice(k, 1);
+    const i = retourPileIndex(el); if (i < 0) return;
+    const jeton = retourPile[i], etaitDessus = i === retourPile.length - 1;
+    retourPile.splice(i, 1);
+    if (parRetour) return; // l’historique a déjà reculé
+    if (jeton.histo && etaitDessus){
+      try{ retourIgnorer++; history.back(); }catch(e){ retourIgnorer = Math.max(0, retourIgnorer - 1); }
+    }
+  });
+  // 2) fenêtres ouvertes : une entrée d’historique chacune (pour le geste retour)
+  retourCouches().forEach(function(c){
+    const el = document.querySelector(c.sel); if (!el || el.hidden) return;
+    if (retourPileIndex(el) >= 0) return;
+    const jeton = { el: el, histo: false };
+    retourPile.push(jeton);
+    try{ retourSeq++; history.pushState({ wmRetour: retourSeq }, ""); jeton.histo = true; }catch(e){}
+  });
+}
+// Appelée par l’activité Android (bouton ou geste retour) : true si une fenêtre a été refermée.
+window.wmRetour = function(){
+  try{ return retourFermerDessus(false); }catch(e){ return false; }
+};
+function initRetour(){
+  if (retourPret) return;
+  retourPret = true;
+  const obs = new MutationObserver(function(){ retourSync(); });
+  retourCouches().forEach(function(c){
+    const el = document.querySelector(c.sel);
+    if (el) obs.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+  });
+  window.addEventListener("popstate", function(){
+    if (retourIgnorer > 0){ retourIgnorer--; return; }
+    retourFermerDessus(true);
+  });
+  retourSync();
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initRetour);
+else initRetour();

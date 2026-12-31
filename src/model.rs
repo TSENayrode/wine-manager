@@ -371,6 +371,6 @@ pub fn suggest_garde(color: &str, preset: &str) -> i32 {
         "Moyen (3-6 ans)" => 5,
         "Garde (8-12 ans)" => 10,
         "Grand cru (15-25 ans)" => 20,
-        _ => if color == "Blanc" || color == "Rosé" { 3 } else { 8 },
+        _ => if color == "Blanc" || color == "Rosé" || color == "Orange" { 3 } else { 8 },
     }
 }
