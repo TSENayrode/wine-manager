@@ -52,7 +52,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
+          # Pas de cache Gradle ici : les fichiers gradle de capacitor/android n'existent qu'après « cap add android ».
 
       - name: Installer le SDK Android (API 35, requis par Capacitor 7)
         uses: android-actions/setup-android@v3
