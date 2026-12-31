@@ -66,6 +66,7 @@ input,select,textarea{font:inherit}
 .btn-danger{background:#fdecec;color:#b4232a;border:1px solid #f2c6c6}
 .btn-sm{padding:7px 12px;font-size:13px;border-radius:10px}
 .btn.big{padding:14px 22px;font-size:16px}
+a.btn{text-decoration:none}
 .actions-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 
 /* Stats */
@@ -1038,6 +1039,9 @@ button.hero-chip-alert:hover{background:#fff}
 .update-status.err{color:var(--danger);font-weight:600}
 .update-status.pending{color:var(--brand);font-weight:600}
 .about-card code{background:var(--panel);border-radius:6px;padding:1px 6px;font-size:12.5px}
+.android-card .hint{margin:2px 0 12px}
+.android-card .hint:last-child{margin:10px 0 0}
+.android-card[hidden]{display:none}
 
 /* ---------- Sidebar : bouton de mise à jour ---------- */
 .nav-badge-update{margin-left:auto;background:var(--gold);color:var(--gold-ink);font-size:10.5px;font-weight:900;letter-spacing:.4px;border-radius:999px;padding:3px 8px;line-height:1.2}
@@ -1246,6 +1250,13 @@ button.hero-chip-alert:hover{background:#fff}
 .web-tab{border:0;background:none;color:var(--muted);font-weight:700;font-size:13.5px;padding:8px 12px;border-bottom:3px solid transparent;margin-bottom:-1px;border-radius:8px 8px 0 0}
 .web-tab:hover{color:var(--brand)}
 .web-tab.active{color:var(--brand);border-bottom-color:var(--brand)}
+.web-apk{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding:10px 12px;border:1px solid var(--gold);border-radius:12px;background:var(--panel);margin:0 0 10px}
+.web-apk[hidden]{display:none}
+.web-apk-txt{display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0}
+.web-apk-txt b{color:var(--brand);font-size:13.5px;line-height:1.35}
+.web-apk-txt span{color:var(--muted);font-size:12.5px;line-height:1.4}
+.web-apk .btn{flex:0 0 auto;white-space:nowrap}
+@media (max-width:560px){.web-apk .btn{flex:1 1 100%}}
 .web-scroll{min-height:0;overflow:auto;padding-right:4px}
 .web-pane[hidden]{display:none}
 .web-search-row{display:flex;gap:8px;margin:2px 0 4px}

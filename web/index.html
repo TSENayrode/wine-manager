@@ -494,6 +494,19 @@
         <p class="update-status" id="updateStatus" role="status" aria-live="polite"></p>
       </div>
 
+      <div class="card android-card" id="androidCard" hidden>
+        <div class="card-head">
+          <h3>📲 Application Android</h3>
+          <span class="badge-soft">Recherche web complète</span>
+        </div>
+        <p class="hint">Sur Android, l’application Wine Manager propose la recherche web complète (DuckDuckGo, Brave, Bing en secours) et l’import de n’importe quelle page produit, même les sites qui bloquent les navigateurs. La version navigateur reste plus limitée (Wikipédia et sites autorisant la lecture directe). La cave de l’application Android est séparée de celle du navigateur : les deux ne se synchronisent pas.</p>
+        <div class="actions-row">
+          <a class="btn btn-primary" id="androidApkLink" href="https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk" target="_blank" rel="noopener noreferrer">⬇️ Télécharger l’APK Android</a>
+          <a class="btn btn-ghost" href="https://github.com/TSENayrode/wine-manager/releases/latest" target="_blank" rel="noopener noreferrer">Toutes les versions</a>
+        </div>
+        <p class="hint">Après le téléchargement, ouvrez le fichier pour installer l’application. Si Android le demande, autorisez l’installation depuis cette source (APK de test signé en mode debug).</p>
+      </div>
+
       <div class="card guide-card">
         <div class="card-head">
           <h3>🎓 Guide de démarrage</h3>
@@ -576,6 +589,13 @@
     <div class="web-tabs" role="tablist" aria-label="Méthode d’import">
       <button type="button" class="web-tab active" data-web-tab="search" role="tab" aria-selected="true">🔍 Rechercher un vin</button>
       <button type="button" class="web-tab" data-web-tab="url" role="tab" aria-selected="false">🔗 Coller une adresse (URL)</button>
+    </div>
+    <div class="web-apk" id="webApkBox" hidden>
+      <div class="web-apk-txt">
+        <b>📲 Recherche web complète sur Android</b>
+        <span>L’application Wine Manager importe n’importe quelle page produit, sans les blocages du navigateur.</span>
+      </div>
+      <a class="btn btn-gold btn-sm" id="webApkLink" href="https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk" target="_blank" rel="noopener noreferrer">⬇️ Télécharger l’APK Android</a>
     </div>
     <div class="web-scroll">
       <div class="web-pane" id="webPaneSearch">

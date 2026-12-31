@@ -763,6 +763,35 @@ test("interface de mise à jour : bouton d’installation masqué, statut rempla
   assert.equal(install.json.restarting, undefined);
 });
 
+test("téléchargement de l’APK Android : bandeau Import web + carte Paramètres masqués par défaut, lien direct stable", async () => {
+  const APK_URL = "https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk";
+  const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(ROOT, "web", "style.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(ROOT, "web", "app.js"), "utf8");
+
+  // index.html : deux liens vers le même APK stable (bandeau du modal + carte Paramètres), sécurisés et masqués par défaut.
+  assert.equal(html.split('href="' + APK_URL + '"').length - 1, 2, "deux liens vers l’APK stable");
+  assert.match(html, /<div class="web-apk" id="webApkBox" hidden>/);
+  assert.match(html, /<div class="card android-card" id="androidCard" hidden>/);
+  assert.match(html, /id="webApkLink" href="https:\/\/github\.com\/TSENayrode\/wine-manager\/releases\/latest\/download\/WineManager-android\.apk" target="_blank" rel="noopener noreferrer"/);
+  assert.match(html, /id="androidApkLink" href="https:\/\/github\.com\/TSENayrode\/wine-manager\/releases\/latest\/download\/WineManager-android\.apk" target="_blank" rel="noopener noreferrer"/);
+  assert.equal(html.split("⬇️ Télécharger l’APK Android").length - 1, 2, "libellé du bouton dans les deux emplacements");
+  assert.ok(html.indexOf('href="https://github.com/TSENayrode/wine-manager/releases/latest"') !== -1, "lien vers toutes les versions");
+
+  // app.js : même URL, détection Capacitor et affichage réservé à la version navigateur/PWA.
+  assert.ok(appJs.indexOf('const APK_ANDROID_URL = "' + APK_URL + '";') !== -1, "constante APK_ANDROID_URL");
+  assert.match(appJs, /function estApplicationAndroid\(\)/);
+  assert.match(appJs, /function afficherTelechargementApk\(\)/);
+  assert.match(appJs, /const visible = window\.WM_STATIC === true && !estApplicationAndroid\(\);/);
+  assert.ok(appJs.indexOf("afficherTelechargementApk();") !== -1, "appel au démarrage (DOMContentLoaded)");
+
+  // style.css : bandeau discret, cartes masquées et boutons-lieux non soulignés.
+  assert.match(css, /\.web-apk\{/);
+  assert.match(css, /\.web-apk\[hidden\]\{display:none\}/);
+  assert.match(css, /\.android-card\[hidden\]\{display:none\}/);
+  assert.match(css, /a\.btn\{text-decoration:none\}/);
+});
+
 // ---------------------------------------------------------------------------
 // Exécution
 // ---------------------------------------------------------------------------

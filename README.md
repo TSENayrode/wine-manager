@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.1)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.2)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -60,7 +60,7 @@ Tout le cœur de Wine Manager est disponible : ajout, modification et suppressio
 - **Données locales au navigateur** : les données restent sur l’appareil et dans le navigateur utilisés. Elles ne sont **pas synchronisées** entre appareils ni avec la version Windows, et il n’existe pas encore d’export/import entre les deux versions. Utilisez toujours le même navigateur et le même appareil pour les retrouver.
 - **Effacement possible** : supprimer les données de navigation du site, désinstaller l’application ou changer d’appareil efface la cave mobile. Pensez à ne pas effacer les données du site si vous y tenez.
 - **Espace de stockage limité** : le stockage local du navigateur offre généralement quelques mégaoctets (souvent 5 à 10 Mo selon le navigateur). Les photos de dégustation occupent l’essentiel de cet espace ; si la limite est atteinte, Wine Manager affiche un message clair et n’enregistre pas la modification. Supprimez d’anciennes photos ou fiches pour libérer de la place.
-- **Recherche et import web** : dans l’application Android (APK), la recherche (DuckDuckGo, puis Brave et Bing en secours) et l’import de n’importe quelle page fonctionnent grâce au plugin natif CapacitorHttp, joint par le pont `nativePromise` — voir « Version Android (Capacitor) » ci-dessous. Dans le navigateur, la PWA ou GitHub Pages, la recherche passe par l’API publique de Wikipédia en français ; l’import d’une adresse utilise `fetch` directement et fonctionne pour les sites qui autorisent les requêtes extérieures (CORS). Si le site bloque la lecture depuis le navigateur, un message clair l’explique et rappelle que l’application Android peut importer n’importe quelle page.
+- **Recherche et import web** : dans l’application Android (APK), la recherche (DuckDuckGo, puis Brave et Bing en secours) et l’import de n’importe quelle page fonctionnent grâce au plugin natif CapacitorHttp, joint par le pont `nativePromise` — voir « Version Android (Capacitor) » ci-dessous. Dans le navigateur, la PWA ou GitHub Pages, la recherche passe par l’API publique de Wikipédia en français ; l’import d’une adresse utilise `fetch` directement et fonctionne pour les sites qui autorisent les requêtes extérieures (CORS). Si le site bloque la lecture depuis le navigateur, un message clair l’explique et rappelle que l’application Android peut importer n’importe quelle page. Depuis la version navigateur/PWA, l’APK Android se télécharge en un clic : un bandeau doré dans la fenêtre « Importer depuis le web » et une carte « Application Android » dans Paramètres renvoient vers <https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk>. La cave de l’application Android est séparée de celle du navigateur : les deux ne se synchronisent pas.
 - **Mises à jour manuelles** : la version mobile ne s’installe pas toute seule. Le bouton **Vérifier les mises à jour** des Paramètres indique si une version plus récente existe et renvoie vers [GitHub Releases](https://github.com/TSENayrode/wine-manager/releases/latest) ; il suffit ensuite de recharger la page (GitHub Pages sert la nouvelle version) ou de télécharger le nouveau zip. Vos données restent dans le navigateur tant que vous utilisez la même adresse et le même navigateur.
 
 ### Pour les mainteneurs
@@ -72,6 +72,7 @@ La version mobile est assemblée dans `dist-mobile/` par `node wm-tools/build-mo
 Wine Manager existe aussi en **application Android installable (APK)**, construite avec Capacitor 7 à partir de la même version mobile statique (`dist-mobile/`).
 
 - **Obtenir l’APK** : l’APK ne se compile pas dans ce dépôt à la main, mais automatiquement par **GitHub Actions**. Ouvrez l’onglet **Actions** du dépôt → workflow **« Compiler l’APK Android (Capacitor) »** (lancé à chaque push sur `main` ou via **Run workflow**) → à la fin, téléchargez l’artefact **`WineManager-android-apk`** et installez `app-debug.apk` sur le téléphone (APK debug, à autoriser depuis une source inconnue).
+- **Télécharger l’APK en un clic depuis le navigateur/PWA** : la fenêtre « Importer depuis le web » affiche un bandeau doré avec le bouton **« ⬇️ Télécharger l’APK Android »**, et Paramètres une carte **« Application Android »** avec le même bouton et un lien vers toutes les versions. Les deux pointent vers le lien direct stable <https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk>. La cave de l’application Android est séparée de celle du navigateur : les deux ne se synchronisent pas.
 - **Recherche web et import de page dans l’APK** : ils fonctionnent sans serveur Rust grâce au plugin natif **CapacitorHttp** (requêtes HTTP effectuées côté Android, sans blocage CORS). Comme Capacitor 7 ne liste pas ce plugin dans `Capacitor.Plugins`, `mobile/wm-web.js` l’appelle par le pont natif `Capacitor.nativePromise("CapacitorHttp", "request", …)`. Dans le navigateur ou la PWA, la recherche passe par l’API publique de Wikipédia en français et l’import par `fetch` direct lorsque le site autorise les requêtes extérieures (CORS).
 - **Pour les mainteneurs** : le projet Capacitor est dans `capacitor/` (`npm install`, `node scripts/prepare-web.js`, `npx cap add android`, `npx cap sync android`, puis `./gradlew assembleDebug`). Voir `capacitor/README.md`. `capacitor/www` et `capacitor/android` sont générés et ignorés par git.
 
@@ -93,6 +94,16 @@ Wine Manager existe aussi en **application Android installable (APK)**, construi
 - **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.10.2 — Téléchargement facile de l’application Android
+
+### ⬇️ Un lien direct vers l’APK depuis le navigateur/PWA
+- **Bandeau dans la fenêtre « Importer depuis le web »** : un bandeau doré « Recherche web complète sur Android » rappelle que l’application Android importe n’importe quelle page produit, avec un bouton **« ⬇️ Télécharger l’APK Android »** qui lance le téléchargement de l’APK.
+- **Carte « Application Android » dans Paramètres** : elle explique la recherche web complète de l’APK (DuckDuckGo, puis Brave et Bing en secours) et l’import de n’importe quelle page, rappelle les limites du navigateur (recherche via Wikipédia et sites autorisant la lecture directe) et que la cave de l’application Android est séparée de celle du navigateur (aucune synchronisation). Elle propose les boutons **« ⬇️ Télécharger l’APK Android »** (lien direct stable `https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk`) et **« Toutes les versions »**.
+- **Uniquement dans la version navigateur/PWA** : le bandeau et la carte sont masqués sur PC et dans l’application Android elle-même. En mode navigateur, l’aide sous la recherche indique désormais que la recherche interroge **Wikipédia**.
+
+### ✅ Tests
+- **18 tests statiques** : `wm-tools/test-static.js` vérifie en plus le bandeau, la carte, les deux liens directs vers l’APK et leur affichage réservé à la version navigateur/PWA.
 
 ## Nouveautés v0.10.1 — Recherche et import web réparés sur mobile, barre du haut allégée sur téléphone
 

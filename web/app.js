@@ -1349,6 +1349,36 @@ function renderThemeGrid(){
 
 // ================= Mises à jour =================
 const UPDATE_REPO = "TSENayrode/wine-manager";
+const APK_ANDROID_URL = "https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk";
+// Vrai dans l’application empaquetée avec Capacitor (Android/iOS), faux dans le navigateur/PWA ou sur PC.
+function estApplicationAndroid(){
+  try{
+    const cap = window.Capacitor;
+    if (!cap) return false;
+    if (typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) return true;
+    if (typeof cap.getPlatform === "function"){
+      const p = cap.getPlatform();
+      return p === "android" || p === "ios";
+    }
+    return false;
+  }catch(e){ return false; }
+}
+// Bandeau « Recherche web complète sur Android » (fenêtre Import web) et carte « Application Android » (Paramètres) :
+// visibles uniquement dans la version navigateur/PWA, jamais sur PC (WM_STATIC absent) ni dans l’APK (natif).
+function afficherTelechargementApk(){
+  const visible = window.WM_STATIC === true && !estApplicationAndroid();
+  ["#webApkBox", "#androidCard"].forEach(sel => {
+    const el = $(sel); if (el) el.hidden = !visible;
+  });
+  if (visible){
+    ["#webApkLink", "#androidApkLink"].forEach(sel => {
+      const a = $(sel); if (a) a.href = APK_ANDROID_URL;
+    });
+    // Dans le navigateur, la recherche passe par l’API Wikipédia en français (pas DuckDuckGo/Brave/Bing).
+    const hint = $("#webSearchHint");
+    if (hint) hint.textContent = "La recherche interroge l’encyclopédie Wikipédia en français : une connexion Internet est nécessaire.";
+  }
+}
 function setUpdateStatus(html, cls){
   const el = $("#updateStatus"); if (!el) return;
   el.innerHTML = html || "";
@@ -3365,7 +3395,7 @@ async function webRunSearch(q){
       if (box) box.innerHTML = '<p class="hint">Aucun résultat. Essayez avec le nom du domaine et le millésime, ou collez directement l’adresse de la page.</p>';
       return;
     }
-    let h = '<p class="hint">' + list.length + ' résultat' + (list.length > 1 ? "s" : "") + (r.engine ? " (" + esc(({ bing: "Bing", brave: "Brave", duckduckgo: "DuckDuckGo" })[r.engine] || r.engine) + ")" : "") + ' — cliquez une page pour l’analyser.</p>';
+    let h = '<p class="hint">' + list.length + ' résultat' + (list.length > 1 ? "s" : "") + (r.engine ? " (" + esc(({ bing: "Bing", brave: "Brave", duckduckgo: "DuckDuckGo", wikipedia: "Wikipédia" })[r.engine] || r.engine) + ")" : "") + ' — cliquez une page pour l’analyser.</p>';
     list.forEach((it, i) => {
       h += '<button type="button" class="web-result" data-web-result="' + i + '"><b>' + esc(it.title || it.url || "") + '</b><span class="web-result-src">' + esc(it.source || "") + '</span>' + (it.snippet ? '<small>' + esc(it.snippet) + '</small>' : "") + '</button>';
     });
@@ -3775,7 +3805,8 @@ document.addEventListener("DOMContentLoaded", ()=>{
       finally{ if (btn) btn.disabled = false; }
     });
   }
-  // --- Paramètres : thèmes + mises à jour ---
+  // --- Paramètres : thèmes + mises à jour + téléchargement Android (PWA) ---
+  afficherTelechargementApk();
   renderThemeGrid();
   const subBtn = $("#sideUpdateBtn"); if (subBtn) subBtn.onclick = ()=> openSettingsUpdates();
   const ucb = $("#updateCheckBtn"); if (ucb) ucb.onclick = ()=> checkForUpdates(true, false);
