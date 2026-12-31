@@ -455,16 +455,17 @@ function renderStock(){
       + (lastT ? ' • dernière le '+esc(lastT.date||"—") : '')
       + (w.notes?' • <i>'+esc(w.notes)+'</i>':"")+'</div>';
     const notesBtn = ts.length ? '<button class="btn btn-notes" data-notes="'+w.id+'" title="Voir le résumé des dégustations de ce vin">📖 Notes ('+ts.length+')</button>' : "";
+    const curveBtn = '<button type="button" class="btn btn-curve" data-sheet="'+w.id+'" title="Voir la courbe de garde et ajuster l’estimation"><span aria-hidden="true">📈</span> Courbe de garde</button>';
     let body;
     if (stockView === "in"){
       body = '<div class="stock-row"><b>Stock :</b><button class="qty-btn" data-delta="-1" data-id="'+w.id+'" aria-label="Retirer une bouteille">−</button><span class="qty-val">'+plural(w.quantity, "bouteille")+'</span><button class="qty-btn plus" data-delta="1" data-id="'+w.id+'" aria-label="Ajouter une bouteille">＋</button><span class="muted">'+w.price.toFixed(0)+' € × '+w.quantity+' = <b>'+(w.price*w.quantity).toFixed(0)+' €</b></span><button class="btn btn-ghost btn-sm" data-drink="'+w.id+'">🍷 J’ai bu une bouteille</button></div>'
-        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">'+(ts.length ? "👃 Déguster / noter" : "📝 Noter ce vin")+'</button>'+notesBtn+'<button class="btn btn-locate" data-situate="'+w.id+'">📍 Situer</button><button class="btn btn-ghost" data-origin="'+w.id+'" title="Voir le pays, la région et l’AOC sur la carte">🌍 Origine</button><button class="btn btn-ghost" data-fiche="'+w.id+'" title="Fiche technique à compléter, télécharger ou imprimer">📋 Fiche technique</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
+        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">'+(ts.length ? "👃 Déguster / noter" : "📝 Noter ce vin")+'</button>'+curveBtn+notesBtn+'<button class="btn btn-locate" data-situate="'+w.id+'">📍 Situer</button><button class="btn btn-ghost" data-origin="'+w.id+'" title="Voir le pays, la région et l’AOC sur la carte">🌍 Origine</button><button class="btn btn-ghost" data-fiche="'+w.id+'" title="Fiche technique à compléter, télécharger ou imprimer">📋 Fiche technique</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
     } else {
       body = '<div class="stock-row"><b>Stock :</b><span class="qty-val qty-zero">0 bouteille</span><button class="btn btn-ghost btn-sm" data-rebuy="'+w.id+'">🛒 J’ai racheté une bouteille</button><span class="muted">Elle repassera dans « En stock ».</span></div>'
         + lastBuyHTML(w)
-        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">👃 Déguster / noter</button>'+notesBtn+'<button class="btn btn-ghost" data-origin="'+w.id+'" title="Voir le pays, la région et l’AOC sur la carte">🌍 Origine</button><button class="btn btn-ghost" data-fiche="'+w.id+'" title="Fiche technique à compléter, télécharger ou imprimer">📋 Fiche technique</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
+        + '<div class="wine-actions"><button class="btn btn-primary" data-taste="'+w.id+'">👃 Déguster / noter</button>'+curveBtn+notesBtn+'<button class="btn btn-ghost" data-origin="'+w.id+'" title="Voir le pays, la région et l’AOC sur la carte">🌍 Origine</button><button class="btn btn-ghost" data-fiche="'+w.id+'" title="Fiche technique à compléter, télécharger ou imprimer">📋 Fiche technique</button><button class="btn btn-ghost" data-edit="'+w.id+'">✏️ Modifier</button><button class="btn btn-danger" data-del="'+w.id+'">🗑️ Supprimer</button></div>';
     }
-    return '<article class="wine-card '+(stockView === "in" && st.urgent?"urgent":"")+(stockView === "out" ? " out-stock" : "")+'" data-wine-id="'+w.id+'">'+bottleHTML(w)+'<div class="wine-main">'+head+sub+status+meta+body+'</div>'
+    return '<article class="wine-card '+(stockView === "in" && st.urgent?"urgent":"")+(stockView === "out" ? " out-stock" : "")+'" data-wine-id="'+w.id+'">'+bottleHTML(w)+'<div class="wine-main">'+head+sub+status+gardeSparkHTML(w)+meta+'<div class="wine-garde">'+gardeMiniHTML(w)+'</div>'+body+'</div>'
       + '<button type="button" class="wine-open" data-sheet="'+w.id+'" aria-label="Voir les options de '+esc(w.name)+'"><span class="wine-open-txt">Options</span><span class="wine-open-arrow" aria-hidden="true">›</span></button></article>';
   }).join("");
   bindStockActions();
@@ -486,8 +487,12 @@ function bindStockActions(){
   $$("[data-del]").forEach(b=> b.onclick = async ()=>{ if (!confirm("Supprimer ce vin de la cave ?")) return; try{ await post("/api/wines/delete", {id: Number(b.dataset.del)}); await loadState(); toast("Vin supprimé"); }catch(e){ toast(e.message, true); } });
   $$("[data-situate]").forEach(b=> b.onclick = ()=> locateWine(Number(b.dataset.situate)));
   $$("[data-wish-open]").forEach(b=> b.onclick = ()=> openWishModal());
-  // Vignettes du stock : bouton « Options » et clic sur la carte (mobile) ouvrent la feuille du vin
+  // Vignettes du stock : bouton « Options », bouton « Courbe de garde » et aperçus de la courbe ouvrent la feuille du vin
   $$("[data-sheet]").forEach(b=> b.onclick = (ev)=>{ ev.stopPropagation(); openWineSheet(Number(b.dataset.sheet)); });
+  // Aperçus cliquables (role="button") : Entrée et Espace ouvrent aussi la feuille
+  $$("[data-sheet][role='button']").forEach(b=> b.onkeydown = (ev)=>{
+    if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar"){ ev.preventDefault(); ev.stopPropagation(); openWineSheet(Number(b.dataset.sheet)); }
+  });
   $$("#stockList .wine-card[data-wine-id]").forEach(c=> c.onclick = (ev)=>{
     if (ev.target.closest("button, a, input, select, textarea")) return;
     if (window.matchMedia && window.matchMedia("(max-width:720px)").matches) openWineSheet(Number(c.dataset.wineId));
@@ -560,8 +565,9 @@ function gardeNowInfo(w){
     ageTxt: yr < m.v ? "Millésime " + m.v : "Millésime " + m.v + " · " + plural(age, "an", "ans") + " en " + yr
   };
 }
-function gardeCurveSVG(w){
+function gardeCurveSVG(w, scope){
   const m = gardeCurveModel(w);
+  const gid = "gcFill-" + String(scope || "x").replace(/[^a-zA-Z0-9_-]/g, "") + "-" + String(w.id == null ? "0" : w.id).replace(/[^a-zA-Z0-9_-]/g, "");
   const x0 = 14, x1 = 346, yB = 118, yT = 18;
   const X = (yr) => x0 + (yr - m.v) / Math.max(1, m.end - m.v) * (x1 - x0);
   const Y = (q) => yB - Math.min(1, Math.max(0, q)) * (yB - yT);
@@ -581,10 +587,10 @@ function gardeCurveSVG(w){
   const nowInfo = gardeNowInfo(w);
   let h = '';
   h += '<svg class="garde-curve" viewBox="0 0 360 176" role="img" aria-label="' + esc("Courbe de garde : millésime " + m.v + ", apogée de " + m.a + " à " + m.d + ", puis déclin rapide. En " + nowInfo.yr + " : " + nowInfo.phase + ".") + '">';
-  h += '<defs><linearGradient id="gcFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b08d45" stop-opacity=".32"/><stop offset="1" stop-color="#b08d45" stop-opacity=".03"/></linearGradient></defs>';
+  h += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b08d45" stop-opacity=".32"/><stop offset="1" stop-color="#b08d45" stop-opacity=".03"/></linearGradient></defs>';
   h += '<rect class="gc-window" x="' + f(xa) + '" y="' + (yT - 6) + '" width="' + f(Math.max(2, xd - xa)) + '" height="' + (yB - yT + 6) + '" rx="6"></rect>';
   h += '<line class="gc-axis" x1="' + x0 + '" y1="' + yB + '" x2="' + x1 + '" y2="' + yB + '"></line>';
-  h += '<path class="gc-area" d="' + d + ' L' + f(x1) + ' ' + yB + ' L' + f(x0) + ' ' + yB + ' Z"></path>';
+  h += '<path class="gc-area" style="fill:url(#' + gid + ')" d="' + d + ' L' + f(x1) + ' ' + yB + ' L' + f(x0) + ' ' + yB + ' Z"></path>';
   h += '<path class="gc-line" d="' + d + '"></path>';
   h += '<line class="gc-today" x1="' + f(xt) + '" y1="' + (yT - 4) + '" x2="' + f(xt) + '" y2="' + yB + '"></line>';
   h += '<circle class="gc-dot" cx="' + f(xt) + '" cy="' + f(yNow) + '" r="4.5"></circle>';
@@ -610,13 +616,65 @@ function gardeCurveSVG(w){
   h += '</svg>';
   return h;
 }
+// Courbe de garde compacte, toujours visible sur les cartes de vin du Stock (PC) : tout le bloc est cliquable et ouvre la feuille Options
+function gardeMiniHTML(w){
+  const gi = gardeNowInfo(w);
+  const ap = String(gi.m.a) + " → " + String(gi.m.d);
+  const lbl = "Courbe de garde de " + w.name + (w.vintage ? " " + w.vintage : "") + " : apogée " + ap + ". Voir la courbe et ajuster l’estimation.";
+  let h = '<div class="wg-mini" role="button" tabindex="0" data-sheet="' + esc(String(w.id)) + '" aria-label="' + esc(lbl) + '">';
+  h += '<div class="wg-head"><span class="wg-title">📈 Courbe de garde</span><span class="wg-sub">apogée ' + esc(ap) + '</span>'
+    + '<span class="wg-edit" aria-hidden="true">Voir / ajuster ›</span></div>';
+  h += gardeCurveSVG(w, "card");
+  h += '<div class="garde-now wg-now gc-now-' + gi.cls + '"><span class="garde-now-ico" aria-hidden="true">📍</span><div class="garde-now-txt"><b>' + esc(gi.yr + " · " + gi.phase) + '</b><span>' + esc(gi.ageTxt + " — " + gi.detail) + '</span></div></div>';
+  h += '</div>';
+  return h;
+}
+// Mini-courbe des vignettes mobiles du Stock : fenêtre d'apogée, aire, ligne et point du jour, sans texte ni axe
+function gardeSparkSVG(w){
+  const m = gardeCurveModel(w);
+  const gid = "gcFill-spark-" + String(w.id == null ? "0" : w.id).replace(/[^a-zA-Z0-9_-]/g, "");
+  const x0 = 4, x1 = 116, yB = 39, yT = 6;
+  const X = (yr) => x0 + (yr - m.v) / Math.max(1, m.end - m.v) * (x1 - x0);
+  const Y = (q) => yB - Math.min(1, Math.max(0, q)) * (yB - yT);
+  const f = (n) => n.toFixed(1);
+  const N = 28;
+  let d = "";
+  for (let i = 0; i <= N; i++){
+    const yr = m.v + (m.end - m.v) * (i / N);
+    d += (i ? " L" : "M") + f(X(yr)) + " " + f(Y(gardeQ(m, yr)));
+  }
+  const xa = X(m.a), xd = X(m.d);
+  const nowYr = Math.min(m.end, Math.max(m.v, Number(state.year) || m.a));
+  const xt = X(nowYr), yNow = Y(gardeQ(m, nowYr));
+  let h = '';
+  h += '<svg class="garde-spark" viewBox="0 0 120 46" aria-hidden="true" focusable="false">';
+  h += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b08d45" stop-opacity=".34"/><stop offset="1" stop-color="#b08d45" stop-opacity=".04"/></linearGradient></defs>';
+  h += '<rect class="gc-window" x="' + f(xa) + '" y="' + (yT - 3) + '" width="' + f(Math.max(2, xd - xa)) + '" height="' + (yB - yT + 3) + '" rx="3"></rect>';
+  h += '<path class="gc-area" style="fill:url(#' + gid + ')" d="' + d + ' L' + f(x1) + ' ' + yB + ' L' + f(x0) + ' ' + yB + ' Z"></path>';
+  h += '<path class="gc-line" d="' + d + '"></path>';
+  h += '<circle class="gc-dot" cx="' + f(xt) + '" cy="' + f(yNow) + '" r="4"></circle>';
+  h += '</svg>';
+  return h;
+}
+// Aperçu express de la courbe sur la vignette mobile du Stock : libellé + sparkline + chevron, le toucher ouvre la feuille Options
+function gardeSparkHTML(w){
+  const gi = gardeNowInfo(w);
+  const ap = String(gi.m.a) + " → " + String(gi.m.d);
+  const lbl = "Courbe de garde de " + w.name + (w.vintage ? " " + w.vintage : "") + " : apogée " + ap + ". Ouvrir pour voir la courbe et ajuster l’estimation.";
+  let h = '<button type="button" class="wine-garde-mob" data-sheet="' + esc(String(w.id)) + '" aria-label="' + esc(lbl) + '">';
+  h += '<span class="gm-txt"><span class="gm-title">📈 Courbe</span><span class="gm-sub">apogée ' + esc(ap) + '</span></span>';
+  h += '<span class="gm-spark" aria-hidden="true">' + gardeSparkSVG(w) + '</span>';
+  h += '<span class="gm-arrow" aria-hidden="true">›</span>';
+  h += '</button>';
+  return h;
+}
 // Carte « Courbe de garde » de la feuille Options du vin : courbe + situation actuelle + réglage de l'estimation
 function gardeCardHTML(w){
   const gi = gardeNowInfo(w);
   const num = (name, label) => '<label><span>' + label + '</span><input type="number" name="' + name + '" inputmode="numeric" min="1800" max="2200" step="1" value="' + esc(String(Number(w[name]) || "")) + '"></label>';
   let h = '<div class="garde-card" id="gardeCard">';
   h += '<div class="garde-head"><span class="garde-title">📈 Courbe de garde</span><span class="garde-sub">apogée ' + esc(String(gi.m.a)) + ' → ' + esc(String(gi.m.d)) + '</span></div>';
-  h += gardeCurveSVG(w);
+  h += gardeCurveSVG(w, "sheet");
   h += '<div class="garde-now gc-now-' + gi.cls + '"><span class="garde-now-ico" aria-hidden="true">📍</span><div class="garde-now-txt"><b>' + esc(gi.yr + " · " + gi.phase) + '</b><span>' + esc(gi.ageTxt + " — " + gi.detail) + '</span></div></div>';
   h += '<details class="garde-edit"><summary>✏️ Ajuster l’estimation de garde</summary>';
   h += '<form class="garde-form" novalidate>' + num("vintage", "Millésime") + num("apogee_start", "Apogée dès") + num("drink_until", "À boire jusqu’à")
@@ -2813,11 +2871,12 @@ function renderHomeShelfInfo(){
   } else {
     h += '<div class="mc-info-list">' + groups.map(function(g){
       const w = g.wine, st = wineStatus(w);
-      return '<button type="button" class="mc-info-wine" data-info-wine="' + w.id + '" title="Voir les données de ' + esc(w.name + " " + (w.vintage || "")) + '">'
+      return '<button type="button" class="mc-info-wine" data-info-wine="' + w.id + '" title="Voir les données et la courbe de garde de ' + esc(w.name + " " + (w.vintage || "")) + '">'
         + '<i class="mc-info-dot" style="background:' + colorHex(w.color) + '" aria-hidden="true"></i>'
         + '<span class="mc-info-name"><b>' + esc(w.name) + '</b> <small>' + esc(String(w.vintage || "")) + '</small>'
         + '<em class="mc-info-status ' + st.cls + '">' + esc(st.text) + '</em></span>'
         + (g.count > 1 ? '<span class="mc-info-qty" title="Emplacements de ce vin dans l’étagère">×' + g.count + '</span>' : '')
+        + '<span class="mc-info-curve" aria-hidden="true">📈</span>'
         + '<span class="mc-info-arrow" aria-hidden="true">›</span></button>';
     }).join("") + '</div>';
   }

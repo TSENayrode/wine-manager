@@ -662,7 +662,34 @@
     return ok("Plan sauvegardé ✓");
   }
 
+  // Recherche web et import de page : confiés à window.WMWeb (chargé avant ce script) quand
+  // l’application tourne en version Capacitor (plugin natif CapacitorHttp disponible).
+  // Sinon, comportement habituel : message d’indisponibilité de la version statique.
+  function webDisponible() {
+    try {
+      return !!(window.WMWeb && typeof window.WMWeb.available === "function" && window.WMWeb.available());
+    } catch (e) { return false; }
+  }
+
+  // Retourne un objet JSON (mode statique) ou une Promise d’objet JSON (mode Capacitor).
+  function appelWeb(kind, body) {
+    if (!webDisponible()) return err(MSG_WEB);
+    var message = kind === "search"
+      ? "La recherche web a échoué (vérifiez la connexion)."
+      : "Impossible de lire cette page (vérifiez la connexion).";
+    try {
+      var module = window.WMWeb;
+      var promesse = kind === "search" ? module.search(parseBody(body)) : module.fetch(parseBody(body));
+      return Promise.resolve(promesse).then(function (r) {
+        return isPlainObject(r) ? r : err("Réponse inattendue du module web.");
+      }, function () { return err(message); });
+    } catch (e) {
+      return err(message);
+    }
+  }
+
   // Routeur : retourne un objet JSON, ou null si la route n’existe pas (404 comme le serveur).
+  // Les routes web peuvent renvoyer une Promise (voir appelWeb).
   function routeApi(method, path, body) {
     var key = method + " " + path;
     if (method === "GET") {
@@ -679,8 +706,8 @@
       if (path === "/api/wines/delete") return apiDeleteWine(body);
       if (path === "/api/wines/delta") return apiDelta(body);
       if (path === "/api/wines/fiche") return apiWineFiche(body);
-      if (path === "/api/web/search") return err(MSG_WEB);
-      if (path === "/api/web/fetch") return err(MSG_WEB);
+      if (path === "/api/web/search") return appelWeb("search", body);
+      if (path === "/api/web/fetch") return appelWeb("fetch", body);
       if (path === "/api/aocs") return apiAddAoc(body);
       if (path === "/api/aocs/delete") return apiDeleteAoc(body);
       if (path === "/api/tastings") return apiAddTasting(body);
@@ -748,11 +775,13 @@
       return Promise.reject(new Error("fetch indisponible dans ce navigateur."));
     }
     return readBody(input, opts).then(function (bodyText) {
-      var result = routeApi(info.method, info.apiPath, bodyText);
-      if (result === null) {
-        return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
-      }
-      return new Response(JSON.stringify(result), { status: 200, headers: { "Content-Type": "application/json; charset=utf-8" } });
+      // routeApi répond de façon synchrone (stockage local) ou asynchrone (recherche web Capacitor).
+      return Promise.resolve(routeApi(info.method, info.apiPath, bodyText)).then(function (result) {
+        if (result === null) {
+          return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        }
+        return new Response(JSON.stringify(result), { status: 200, headers: { "Content-Type": "application/json; charset=utf-8" } });
+      });
     });
   }
 

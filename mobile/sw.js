@@ -19,6 +19,7 @@ var APP_SHELL = [
   "geo.js",
   "fiche.js",
   "favicon.png",
+  "wm-web.js",
   "wm-static.js",
   "manifest.webmanifest",
   "icon-192.png",

@@ -18,7 +18,7 @@ const VERSION_MARKER = "__WM_VERSION__";
 
 const WEB_FILES = ["index.html", "style.css", "app.js", "geo.js", "geo-data.js", "geo-maps.js", "fiche.js", "favicon.png"];
 const REQUIRED_MOBILE_FILES = [
-  "wm-static.js", "sw.js", "manifest.webmanifest",
+  "wm-web.js", "wm-static.js", "sw.js", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "icon-maskable-512.png"
 ];
 const APP_SCRIPTS = ["geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "app.js"];
@@ -149,17 +149,24 @@ function buildIndexHtml(version) {
   if (html.indexOf("</head>") === -1) fail("Balise </head> introuvable dans web/index.html.");
   html = html.replace("</head>", headTags.join("\n") + "\n</head>");
 
-  // 4) Shim statique chargé avant le premier script de l’application (geo-data.js).
+  // 4) Recherche web Capacitor (wm-web.js) puis shim statique, chargés avant le premier script de l’application (geo-data.js).
   const firstScriptRe = /^([ \t]*)<script src="(?:geo-data|geo-maps|geo|fiche|app)\.js"><\/script>/m;
   const firstScript = html.match(firstScriptRe);
   if (!firstScript) fail("Impossible de localiser le premier script de l’application dans web/index.html.");
-  const shimTag = firstScript[1] + '<script src="wm-static.js"></script>\n';
-  html = html.replace(firstScriptRe, (match) => shimTag + match);
+  const indent = firstScript[1];
+  const webTag = indent + '<script src="wm-web.js"></script>\n';
+  const shimTag = indent + '<script src="wm-static.js"></script>\n';
+  html = html.replace(firstScriptRe, (match) => webTag + shimTag + match);
 
-  // 5) Vérifications finales.
+  // 5) Vérifications finales : ordre wm-web.js → wm-static.js → scripts de l’application.
+  const idxWeb = html.indexOf('<script src="wm-web.js"></script>');
   const idxShim = html.indexOf('<script src="wm-static.js"></script>');
   const idxApp = html.indexOf('<script src="app.js"></script>');
-  if (idxShim === -1 || idxApp === -1 || idxShim > idxApp) fail("Le shim statique n’est pas placé avant app.js.");
+  if (idxWeb === -1 || idxShim === -1 || idxApp === -1) fail("Balise script wm-web.js, wm-static.js ou app.js introuvable dans index.html généré.");
+  if (!(idxWeb < idxShim && idxShim < idxApp)) fail("Ordre des scripts incorrect : wm-web.js puis wm-static.js doivent précéder app.js.");
+  const firstAppRe = /<script src="(?:geo-data|geo-maps|geo|fiche|app)\.js"><\/script>/;
+  const firstApp = html.match(firstAppRe);
+  if (!firstApp || idxShim > html.indexOf(firstApp[0])) fail("wm-static.js doit être placé avant le premier script de l’application.");
   for (const name of ["manifest.webmanifest", "icon-192.png", '"theme-color"', '"apple-mobile-web-app-capable"']) {
     if (html.indexOf(name) === -1) fail("Élément PWA manquant dans index.html : " + name);
   }

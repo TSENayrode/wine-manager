@@ -1,0 +1,13 @@
+{
+  "appId": "com.tsenayrode.winemanager",
+  "appName": "Wine Manager",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

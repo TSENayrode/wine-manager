@@ -1623,6 +1623,23 @@ button.hero-chip-alert:hover{background:#fff}
 .garde-form input:focus{outline:2px solid var(--accent2,#b08d45);outline-offset:1px}
 .garde-form .garde-save{grid-column:1 / -1}
 .garde-edit-hint{margin:6px 0 0;font-size:11px}
+/* Courbe de garde intégrée aux cartes du Stock (PC) : tout le bloc est cliquable et ouvre la feuille Options */
+.wine-garde{margin-top:12px;max-width:430px}
+.wg-mini{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:8px 10px 6px;cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease,background .15s ease}
+.wg-mini:hover{border-color:var(--gold);background:var(--panel2,#f8f3ea);box-shadow:0 3px 12px rgba(176,141,69,.18)}
+.wg-mini:focus-visible{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(176,141,69,.35)}
+.wg-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 2px 1px}
+.wg-title{font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+.wg-sub{font-size:12.5px;font-weight:800;color:var(--ink)}
+.wg-edit{margin-left:auto;border:1px solid var(--line);background:var(--panel2,#f8f3ea);color:var(--ink2);border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:800;line-height:1.45;white-space:nowrap;transition:border-color .15s ease,color .15s ease}
+.wg-mini:hover .wg-edit,.wg-mini:focus-visible .wg-edit{border-color:var(--gold);color:var(--ink)}
+.wg-mini .garde-now{margin:4px 0 2px}
+/* Bouton « Courbe de garde » dans la rangée d'actions des cartes du Stock */
+.btn-curve{background:var(--note-bg);color:var(--note-ink);border:1.5px solid var(--gold);font-weight:800}
+.btn-curve:hover,.btn-curve:focus-visible{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
+/* Aperçu express de la courbe sur les vignettes mobiles du Stock : masqué sur PC */
+.wine-garde-mob{display:none}
+@media (max-width:720px){.wine-garde{display:none}}
 .ws-notes{margin-top:8px;font-size:13px;line-height:1.4;color:var(--ink2);font-style:italic;background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:7px 10px}
 .ws-qty{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
 .ws-qty .qty-btn{width:46px;height:46px;font-size:22px;flex:0 0 auto}
@@ -1691,6 +1708,19 @@ button.hero-chip-alert:hover{background:#fff}
   .wine-open:active{background:var(--panel2)}
   .wine-open:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--gold)}
 
+  /* Aperçu express de la courbe de garde sur chaque vignette : libellé + mini-courbe + chevron, le toucher ouvre la feuille */
+  .wine-card .wine-garde-mob{display:flex;align-items:center;gap:6px;width:100%;margin-top:4px;padding:4px 8px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-height:44px}
+  .wine-card .wine-garde-mob:active{background:var(--panel2)}
+  .wine-card .wine-garde-mob:focus-visible{outline:none;box-shadow:0 0 0 2px var(--gold)}
+  .wine-garde-mob .gm-txt{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 120px}
+  .wine-garde-mob .gm-title{font-size:10.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wine-garde-mob .gm-sub{font-size:11.5px;font-weight:800;line-height:1.25;color:var(--ink)}
+  .wine-garde-mob .gm-spark{display:block;flex:0 1 100px;width:100px;min-width:64px}
+  .wine-garde-mob .gm-arrow{flex:0 0 auto;font-size:19px;font-weight:800;line-height:1;color:var(--gold-text)}
+  .garde-spark{display:block;width:100%;height:auto;overflow:visible}
+  .garde-spark .gc-line{stroke-width:2.6}
+  .garde-spark .gc-dot{stroke-width:2.4}
+
   /* Feuille : pleine largeur, coins plus doux */
   .ws-box{width:100%;max-height:90vh;border-radius:24px 24px 0 0}
   .ws-head h3{font-size:20px}
@@ -1756,6 +1786,7 @@ button.hero-chip-alert:hover{background:#fff}
 .mc-info-status.ok{color:#1f6f6a}
 .mc-info-status.late{color:#9c2a35}
 .mc-info-qty{flex:0 0 auto;font-size:11.5px;font-weight:800;color:var(--muted)}
+.mc-info-curve{flex:0 0 auto;font-size:13.5px;line-height:1;opacity:.85}
 .mc-info-arrow{flex:0 0 auto;color:var(--muted);font-size:18px;line-height:1}
 .mc-info-hint{margin:7px 0 0;text-align:left}
 .mc-actions{display:flex;justify-content:center;margin-top:10px}

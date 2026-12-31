@@ -1,0 +1,94 @@
+name: Compiler l’APK Android (Capacitor)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - "mobile/**"
+      - "wm-tools/build-mobile.js"
+      - "capacitor/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+# Lecture seule du dépôt : aucune écriture ni publication de release.
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Construire l’APK debug
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Détecter le lockfile npm de capacitor/
+        id: lock
+        run: |
+          if [ -f capacitor/package-lock.json ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Installer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: ${{ steps.lock.outputs.present == 'true' && 'npm' || '' }}
+          cache-dependency-path: capacitor/package-lock.json
+
+      - name: Installer Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Installer le SDK Android (API 35, requis par Capacitor 7)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Construire la version mobile statique (dist-mobile/)
+        run: node wm-tools/build-mobile.js
+
+      - name: Installer les dépendances Capacitor
+        working-directory: capacitor
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Préparer capacitor/www depuis dist-mobile/
+        working-directory: capacitor
+        run: node scripts/prepare-web.js --no-build
+
+      - name: Ajouter la plateforme Android
+        working-directory: capacitor
+        run: npx --no-install cap add android
+
+      - name: Synchroniser www et les plugins vers android/
+        working-directory: capacitor
+        run: npx --no-install cap sync android
+
+      - name: Compiler l’APK debug (gradlew assembleDebug)
+        working-directory: capacitor/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Publier l’APK debug
+        uses: actions/upload-artifact@v4
+        with:
+          name: WineManager-android-apk
+          path: capacitor/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

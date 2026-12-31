@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.9.0)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.0)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -15,8 +15,9 @@ cargo run --release
 ```
 
 ## Architecture
-- `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`), avec `web/geo.js` + `web/geo-data.js` / `web/geo-maps.js` (carte d'origine : 41 pays, 424 régions, 1 245 AOC, 1 131 zones administratives réelles issues des fonds Simplemaps / Natural Earth, et 44 sous-régions viticoles dessinées avec leurs contours réels, leurs zones et leurs AOC) et `web/fiche.js` (aperçu, PDF et impression de la fiche technique)
-- `mobile/` — version mobile statique (sans serveur) : `wm-static.js` (stockage navigateur à la place de l'API Rust), `sw.js` et `manifest.webmanifest` (PWA), icônes ; assemblée dans `dist-mobile/` par `wm-tools/build-mobile.js` et testée par `wm-tools/test-static.js`
+- `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`), avec `web/geo.js` + `web/geo-data.js` / `web/geo-maps.js` (carte d'origine : 41 pays, 424 régions, 1 245 AOC, 1 131 zones administratives réelles issues des fonds Simplemaps / Natural Earth, et 47 sous-régions viticoles dessinées avec leurs contours réels, leurs zones et leurs AOC) et `web/fiche.js` (aperçu, PDF et impression de la fiche technique)
+- `mobile/` — version mobile statique (sans serveur) : `wm-static.js` (stockage navigateur à la place de l'API Rust), `wm-web.js` (recherche web et import de page via le plugin natif CapacitorHttp dans l'APK Android), `sw.js` et `manifest.webmanifest` (PWA), icônes ; assemblée dans `dist-mobile/` par `wm-tools/build-mobile.js` et testée par `wm-tools/test-static.js`
+- `capacitor/` — enveloppe Android (Capacitor 7) de la version mobile statique ; assemblée en APK par `.github/workflows/android.yml`
 - `.github/workflows/pages.yml` — GitHub Action : tests, construction de la version mobile et publication sur GitHub Pages
 - `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/wines/fiche`, `/api/aocs`, `/api/web/search`, `/api/web/fetch`, `/api/tastings`, `/api/plan/update`, `/api/version`, `/api/update/install`…)
 - `src/model.rs` — modèle de données : vins (pays, AOC, fiche technique), appellations personnalisées, dégustations (profil, photo), plan de cave (murs ajoutés + étagères à étages nommées et typées), avec migration automatique des anciens plans
@@ -59,12 +60,20 @@ Tout le cœur de Wine Manager est disponible : ajout, modification et suppressio
 - **Données locales au navigateur** : les données restent sur l’appareil et dans le navigateur utilisés. Elles ne sont **pas synchronisées** entre appareils ni avec la version Windows, et il n’existe pas encore d’export/import entre les deux versions. Utilisez toujours le même navigateur et le même appareil pour les retrouver.
 - **Effacement possible** : supprimer les données de navigation du site, désinstaller l’application ou changer d’appareil efface la cave mobile. Pensez à ne pas effacer les données du site si vous y tenez.
 - **Espace de stockage limité** : le stockage local du navigateur offre généralement quelques mégaoctets (souvent 5 à 10 Mo selon le navigateur). Les photos de dégustation occupent l’essentiel de cet espace ; si la limite est atteinte, Wine Manager affiche un message clair et n’enregistre pas la modification. Supprimez d’anciennes photos ou fiches pour libérer de la place.
-- **Recherche et import web indisponibles** : ces fonctions ont besoin du serveur local de la version Windows (téléchargement des pages, contournement des restrictions du navigateur). Dans la version mobile, elles affichent : « Indisponible en version mobile (sans serveur local) : utilisez la version Windows pour la recherche et l’import web. »
+- **Recherche et import web indisponibles dans le navigateur** : ces fonctions ont besoin du serveur local de la version Windows (téléchargement des pages, contournement des restrictions du navigateur). Dans la version mobile statique (navigateur, PWA, GitHub Pages), elles affichent : « Indisponible en version mobile (sans serveur local) : utilisez la version Windows pour la recherche et l’import web. » Elles fonctionnent en revanche dans l’application Android (APK), qui passe par le plugin natif CapacitorHttp — voir « Version Android (Capacitor) » ci-dessous.
 - **Mises à jour manuelles** : la version mobile ne s’installe pas toute seule. Le bouton **Vérifier les mises à jour** des Paramètres indique si une version plus récente existe et renvoie vers [GitHub Releases](https://github.com/TSENayrode/wine-manager/releases/latest) ; il suffit ensuite de recharger la page (GitHub Pages sert la nouvelle version) ou de télécharger le nouveau zip. Vos données restent dans le navigateur tant que vous utilisez la même adresse et le même navigateur.
 
 ### Pour les mainteneurs
 
 La version mobile est assemblée dans `dist-mobile/` par `node wm-tools/build-mobile.js` (Node 18 ou plus, sans dépendance npm) à partir de `web/` et `mobile/`. Le workflow `.github/workflows/pages.yml` lance les tests (`node wm-tools/test-static.js`), la construit, puis la déploie sur GitHub Pages. Dans **Settings → Pages**, la source doit être réglée sur **GitHub Actions**. `dist-mobile/` est un dossier généré, à ne pas commiter (déjà dans le `.gitignore`).
+
+## 📲 Version Android (Capacitor)
+
+Wine Manager existe aussi en **application Android installable (APK)**, construite avec Capacitor 7 à partir de la même version mobile statique (`dist-mobile/`).
+
+- **Obtenir l’APK** : l’APK ne se compile pas dans ce dépôt à la main, mais automatiquement par **GitHub Actions**. Ouvrez l’onglet **Actions** du dépôt → workflow **« Compiler l’APK Android (Capacitor) »** (lancé à chaque push sur `main` ou via **Run workflow**) → à la fin, téléchargez l’artefact **`WineManager-android-apk`** et installez `app-debug.apk` sur le téléphone (APK debug, à autoriser depuis une source inconnue).
+- **Recherche web et import de page dans l’APK** : ils fonctionnent sans serveur Rust grâce au plugin natif **CapacitorHttp** (requêtes HTTP effectuées côté Android, sans blocage CORS). Dans le navigateur ou la PWA, ces fonctions restent indisponibles.
+- **Pour les mainteneurs** : le projet Capacitor est dans `capacitor/` (`npm install`, `node scripts/prepare-web.js`, `npx cap add android`, `npx cap sync android`, puis `./gradlew assembleDebug`). Voir `capacitor/README.md`. `capacitor/www` et `capacitor/android` sont générés et ignorés par git.
 
 ## Fonctionnalités
 - **🏠 Ma cave** : salutation et résumé de la cave, tuiles cliquables (à boire vite, prêts à boire, à noter, hors stock), répartition par couleur, fenêtre de garde, mini-plan de la cave, colonnes « Prêts à boire » / « Reste à noter », dernières dégustations
@@ -84,6 +93,30 @@ La version mobile est assemblée dans `dist-mobile/` par `node wm-tools/build-mo
 - **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.10.0 — Version Android (Capacitor), recherche web dans l’APK, courbe de garde sur les cartes, 47 sous-régions viticoles
+
+### 📲 Version Android (Capacitor)
+- Wine Manager dispose désormais d’une **application Android** : le dossier `capacitor/` enveloppe la version mobile statique (`dist-mobile/`) dans une WebView Capacitor 7, et le workflow GitHub Actions `.github/workflows/android.yml` compile automatiquement un **APK de test (debug)** à chaque push sur `main` (ou via **Run workflow**). L’APK est à récupérer dans l’artefact **`WineManager-android-apk`** de l’onglet Actions (voir « Version Android (Capacitor) » ci-dessus).
+- **Recherche web et import de page fonctionnels dans l’APK** : ils passent par le plugin natif **CapacitorHttp** (`mobile/wm-web.js`) — requêtes HTTP effectuées côté Android, sans blocage CORS — avec les mêmes moteurs que la version Windows (DuckDuckGo, puis Brave et Bing en secours) et la même extraction (titre, description, prix, millésime, JSON-LD).
+- **La version web statique reste sans recherche serveur** : dans le navigateur ou la PWA (sans le plugin Capacitor), rien ne change, ces fonctions affichent toujours le message d’indisponibilité habituel.
+
+### 📈 Courbe de garde visible sur chaque carte du Stock
+- **Sur ordinateur**, chaque carte de vin du Stock affiche désormais la **courbe de garde** (jeunesse, maturation, apogée, déclin, repère « Aujourd’hui ») dans un **aperçu cliquable** : apogée, phase en cours et « Voir / ajuster › ». Un bouton **« 📈 Courbe de garde »** est aussi ajouté aux actions de la carte. Les deux ouvrent la feuille Options du vin directement sur la carte **Courbe de garde**.
+- **Sur mobile** (≤ 720 px), chaque vignette compacte gagne une **mini-courbe** (« 📈 Courbe · apogée … ») : le toucher ouvre la feuille Options avec la courbe complète.
+- Le **réglage de l’estimation** reste dans la feuille Options du vin : « ✏️ Ajuster l’estimation de garde » (millésime, début d’apogée, fin de garde).
+- Dans l’**aperçu de la cave de l’Accueil**, chaque vin de l’étagère sélectionnée porte une icône 📈 qui signale que sa courbe de garde est consultable.
+
+### 🍇 Cartes viticoles : 47 sous-régions
+- Le nombre de sous-régions viticoles cartographiées passe de 44 à **47** :
+  - **Vallée du Rhône** : la zone régionale **Côtes du Rhône** (`cotes-du-rhone`) est désormais distincte de **Rhône septentrional** et **Rhône méridional** ; un vin dont l’AOC est « Côtes du Rhône » allume la zone régionale, et non plus une zone générique.
+  - **Espagne** : trois nouvelles cartes, **Catalogne** (polygones des zones viticoles : Montsant, Terra Alta, Conca de Barberà, Priorat…), **Castille-et-León** (13 marqueurs : Ribera del Duero, Rueda, Toro, Bierzo…) et **Galice** (2 polygones et 3 marqueurs : Rías Baixas, Ribeiro, Ribeira Sacra, Monterrei…).
+  - **Marqueurs ajoutés** en Italie (Émilie-Romagne, Trentin, Frioul, Marches, Campanie, Basilicate), en Espagne (Navarre), au Portugal (Setúbal) et en Allemagne (Moselle).
+- **Ce qui reste sans carte détaillée** : ces 47 sous-régions sont celles pour lesquelles nous disposons de sources géographiques réelles et vérifiables. Les autres régions viticoles (la majorité des 377 restantes) n’ont **pas** de carte viticole détaillée : elles conservent la **carte administrative du pays** et la **liste de leurs AOC**.
+
+### ✅ Compatibilité
+- Aucun changement de format des données : les fichiers `wine_manager_data.json` existants s’ouvrent tels quels (même compatibilité que la v0.9.0).
+- L’exe Windows, la version mobile publiée sur GitHub Pages et le nouvel APK Android embarquent ces changements.
 
 ## Nouveautés v0.9.0 — Cartes régionales réelles, courbe de garde éditable, aperçu de la cave en lecture seule
 
