@@ -74,6 +74,7 @@ function loadShim(storage, options) {
   };
   if (options.document) sandbox.document = options.document;
   if (options.MutationObserver) sandbox.MutationObserver = options.MutationObserver;
+  if (options.WMUpdate) sandbox.WMUpdate = options.WMUpdate;
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   vm.createContext(sandbox);
@@ -944,6 +945,151 @@ test("PWA iPhone : icône Apple 180×180 opaque, métadonnées iOS et import web
   assert.equal(rIos.ok, false); assert.equal(rIos.error, "La recherche web et l’import de page ne sont pas disponibles sur iPhone et iPad.");
   const rIos2 = await wmIos.fetch({ url: "https://example.com/vin" });
   assert.equal(rIos2.ok, false); assert.equal(rIos2.error, rIos.error);
+});
+
+test("mise à jour de l’APK Android : pont natif WMUpdate, signature fixe et bouton « Installer la mise à jour » conservé", async () => {
+  const appJs = fs.readFileSync(path.join(ROOT, "web", "app.js"), "utf8");
+  const java = fs.readFileSync(path.join(ROOT, "capacitor", "native", "MainActivity.java"), "utf8");
+  const apply = fs.readFileSync(path.join(ROOT, "capacitor", "scripts", "apply-android.js"), "utf8");
+
+  // app.js : détection de l’APK, choix de l’asset Android, appel du pont et réception des états.
+  assert.ok(appJs.indexOf("function estApkAndroid(){") !== -1, "estApkAndroid défini");
+  assert.ok(appJs.indexOf('return estApplicationAndroid() && !!window.WMUpdate && typeof window.WMUpdate.installer === "function";') !== -1, "estApkAndroid exige le pont natif");
+  assert.ok(appJs.indexOf('a.name === (apkAndroid ? "WineManager-android.apk" : "WineManager.exe")') !== -1, "asset Android choisi dans l’APK");
+  assert.ok(appJs.indexOf("if (estApkAndroid()){ installerMajApk(u); return; }") !== -1, "installUpdate passe par le pont natif dans l’APK");
+  assert.ok(appJs.indexOf("window.WMUpdate.installer(u.url, majApkTag);") !== -1, "appel window.WMUpdate.installer(url, version)");
+  assert.ok(appJs.indexOf("window.wmMajApkEtat = function(info){") !== -1, "réception des états natifs");
+  for (const etat of ["telechargement", "permission", "installation", "attente", "erreur"]) {
+    assert.ok(appJs.indexOf('etat === "' + etat + '"') !== -1, "état géré : " + etat);
+  }
+  assert.equal(appJs.indexOf(String.fromCharCode(96)), -1, "aucun backtick dans app.js");
+
+  // MainActivity.java : pont window.WMUpdate, FileProvider et autorisation d’installer.
+  assert.ok(java.indexOf('addJavascriptInterface(new MajApk(), "WMUpdate")') !== -1, "interface JavaScript WMUpdate");
+  assert.ok(java.indexOf("@JavascriptInterface") !== -1);
+  assert.ok(java.indexOf("public void installer(final String url, final String version)") !== -1);
+  assert.ok(java.indexOf("HttpURLConnection") !== -1);
+  assert.ok(java.indexOf('new File(getCacheDir(), "maj")') !== -1);
+  assert.ok(java.indexOf('FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk)') !== -1);
+  assert.ok(java.indexOf("Intent.ACTION_VIEW") !== -1);
+  assert.ok(java.indexOf('"application/vnd.android.package-archive"') !== -1);
+  assert.ok(java.indexOf("FLAG_GRANT_READ_URI_PERMISSION") !== -1);
+  assert.ok(java.indexOf("canRequestPackageInstalls()") !== -1);
+  assert.ok(java.indexOf("Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES") !== -1);
+  assert.ok(java.indexOf("window.wmMajApkEtat") !== -1, "envoi des états à l’application web");
+  assert.ok(java.indexOf("window.wmRetour") !== -1, "bouton retour conservé");
+  assert.ok(java.indexOf("public class MainActivity extends BridgeActivity") !== -1);
+  assert.equal(java.indexOf(String.fromCharCode(96)), -1, "aucun backtick dans MainActivity.java");
+
+  // apply-android.js : permission, FileProvider, cache « maj/ » et signature fixe.
+  for (const attendu of [
+    "REQUEST_INSTALL_PACKAGES",
+    "androidx.core.content.FileProvider",
+    "res/xml/file_paths.xml",
+    "<cache-path",
+    'path.join(ROOT, "signing", "wm-update.p12")',
+    'path.join(ROOT, "android", "app", "wm-update.p12")',
+    "signingConfigs",
+    'storeFile file("wm-update.p12")',
+    'storePassword "android"',
+    'keyAlias "wm-update"',
+    'keyPassword "android"'
+  ]) {
+    assert.ok(apply.indexOf(attendu) !== -1, "apply-android.js : " + attendu);
+  }
+  assert.ok(apply.indexOf("window.wmRetour") !== -1, "apply-android.js contrôle toujours le bouton retour");
+
+  // Clé de signature fixe versionnée : PKCS12 (SEQUENCE DER 0x30).
+  const p12 = fs.readFileSync(path.join(ROOT, "capacitor", "signing", "wm-update.p12"));
+  assert.ok(p12.length > 1500, "clé PKCS12 présente dans capacitor/signing/");
+  assert.equal(p12[0], 0x30, "en-tête DER PKCS12");
+
+  // DOM minimal partagé par les scénarios de #updateCard.
+  function fakeElement(initial) {
+    const attrs = {};
+    let html = "";
+    let text = null;
+    const el = {
+      hidden: false,
+      className: "",
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      querySelector() { return null; },
+      get innerHTML() { return html; },
+      set innerHTML(v) { html = String(v); text = null; },
+      get textContent() { return text !== null ? text : html.replace(/<[^>]*>/g, ""); },
+      set textContent(v) { text = String(v); html = String(v); }
+    };
+    return Object.assign(el, initial || {});
+  }
+  function FakeObs(cb) { this.cb = cb; }
+  FakeObs.prototype.observe = function () { this.observerActif = true; };
+
+  // 1) APK Android récente : WMUpdate.installer présent -> le bouton et le statut de app.js restent intacts.
+  const aboutHintApk = fakeElement();
+  const aboutApk = fakeElement();
+  aboutApk.querySelector = (sel) => (sel === ".hint" ? aboutHintApk : null);
+  const hintApk = fakeElement();
+  const E2 = {
+    "#updateInstallBtn": fakeElement({ hidden: false }),
+    "#updateStatus": fakeElement(),
+    "#updateLatest": fakeElement(),
+    "#updateCurrent": fakeElement(),
+    "#updateCard": fakeElement(),
+    ".about-card": aboutApk,
+    "#updateCard .hint": hintApk
+  };
+  const docApk = { readyState: "complete", querySelector: (sel) => E2[sel] || null };
+  let triggerApk = null;
+  function ObsApk(cb) { this.cb = cb; }
+  ObsApk.prototype.observe = function () { triggerApk = () => this.cb([]); };
+  const appels = [];
+  const ctxApk = loadShim(new MemoryStorage(), {
+    withServiceWorker: true, pageUrl: "https://tsenayrode.github.io/wine-manager/",
+    document: docApk, MutationObserver: ObsApk,
+    WMUpdate: { installer: function (url, version) { appels.push([url, version]); } }
+  });
+  assert.equal(typeof triggerApk, "function", "observateur posé sur #updateCard dans l’APK");
+  assert.match(hintApk.innerHTML, /Dans l’application Android, « Installer la mise à jour » télécharge la nouvelle APK/);
+  assert.equal(hintApk.getAttribute("data-wm-static"), "apk");
+  const msgApk = "🎉 La version <b>v0.10.5</b> est disponible (vous avez la 0.10.4). Cliquez « Installer la mise à jour » : Wine Manager télécharge la nouvelle APK, puis Android propose de l’installer par-dessus. Vos données restent intactes.";
+  E2["#updateCurrent"].textContent = "v0.10.4";
+  E2["#updateLatest"].textContent = "v0.10.5 (5,1 Mo)";
+  E2["#updateStatus"].innerHTML = msgApk;
+  E2["#updateStatus"].className = "update-status ok";
+  triggerApk();
+  assert.equal(E2["#updateInstallBtn"].hidden, false, "APK : bouton « Installer la mise à jour » non masqué");
+  assert.equal(E2["#updateStatus"].innerHTML, msgApk, "APK : statut de app.js conservé");
+  assert.equal(E2["#updateStatus"].className, "update-status ok");
+  // Pendant le téléchargement (statut « pending »), le message de progression reste également affiché.
+  E2["#updateStatus"].innerHTML = "Téléchargement de la nouvelle APK en cours : ne fermez pas Wine Manager.";
+  E2["#updateStatus"].className = "update-status pending";
+  triggerApk();
+  assert.equal(E2["#updateStatus"].innerHTML, "Téléchargement de la nouvelle APK en cours : ne fermez pas Wine Manager.");
+  assert.equal(E2["#updateInstallBtn"].hidden, false);
+  assert.equal(appels.length, 0, "aucun appel natif spontané du shim");
+  assert.equal(ctxApk.WMStatic.version, VERSION);
+  // Le pont fourni par le contexte est bien celui que app.js appelle.
+  ctxApk.WMUpdate.installer("https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk", "v0.10.5");
+  assert.deepEqual(appels, [["https://github.com/TSENayrode/wine-manager/releases/latest/download/WineManager-android.apk", "v0.10.5"]]);
+
+  // 2) Objet WMUpdate sans fonction installer (ancienne APK) : comportement PWA inchangé (bouton masqué).
+  const hintAncien = fakeElement();
+  const E3 = {
+    "#updateInstallBtn": fakeElement({ hidden: false }),
+    "#updateStatus": fakeElement(),
+    "#updateLatest": fakeElement(),
+    "#updateCurrent": fakeElement(),
+    "#updateCard": fakeElement(),
+    ".about-card": fakeElement(),
+    "#updateCard .hint": hintAncien
+  };
+  const docAncien = { readyState: "complete", querySelector: (sel) => E3[sel] || null };
+  const ctxAncien = loadShim(new MemoryStorage(), { pageUrl: "https://tsenayrode.github.io/wine-manager/", document: docAncien, WMUpdate: {} });
+  assert.equal(E3["#updateInstallBtn"].hidden, true, "sans fonction installer : bouton masqué comme en PWA");
+  assert.match(hintAncien.innerHTML, /ne s’installe pas toute seule/);
+  assert.equal(hintAncien.getAttribute("data-wm-static"), "1");
+  assert.equal(typeof ctxAncien.WMStatic.version, "string");
 });
 
 // ---------------------------------------------------------------------------

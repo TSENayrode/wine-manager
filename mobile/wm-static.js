@@ -804,6 +804,11 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m];
     });
   }
+  // Vrai dans l’APK Android récente : le pont natif window.WMUpdate (MainActivity.java) sait télécharger
+  // la nouvelle APK et ouvrir l’écran d’installation Android. Dans ce cas on ne masque pas le bouton.
+  function apkNatif() {
+    return !!(typeof window !== "undefined" && window.WMUpdate && typeof window.WMUpdate.installer === "function");
+  }
   function releaseLink() {
     return '<a href="' + RELEASES_URL + '" target="_blank" rel="noopener noreferrer">télécharger la nouvelle version sur GitHub Releases</a>';
   }
@@ -821,9 +826,14 @@
         }
       }
       var hint = document.querySelector && document.querySelector("#updateCard .hint");
-      if (hint && !hint.getAttribute("data-wm-static")) {
-        hint.setAttribute("data-wm-static", "1");
-        hint.innerHTML = "La version mobile ne s’installe pas toute seule : vérifiez s’il existe une version plus récente sur GitHub, téléchargez-la, puis rechargez la page. Vos vins, dégustations et photos restent dans ce navigateur.";
+      if (hint) {
+        var cleHint = apkNatif() ? "apk" : "1";
+        if (hint.getAttribute("data-wm-static") !== cleHint) {
+          hint.setAttribute("data-wm-static", cleHint);
+          hint.innerHTML = apkNatif()
+            ? "Dans l’application Android, « Installer la mise à jour » télécharge la nouvelle APK puis Android propose de l’installer par-dessus. Vos vins, dégustations et photos restent dans l’application."
+            : "La version mobile ne s’installe pas toute seule : vérifiez s’il existe une version plus récente sur GitHub, téléchargez-la, puis rechargez la page. Vos vins, dégustations et photos restent dans ce navigateur.";
+        }
       }
     } catch (e) {}
   }
@@ -844,6 +854,9 @@
 
   function patchUpdateUi() {
     if (typeof document === "undefined" || !document.querySelector) return;
+    // APK Android : le bouton « Installer la mise à jour » télécharge et installe la nouvelle APK ;
+    // on laisse donc le bouton et les messages de app.js intacts.
+    if (apkNatif()) return;
     try {
       var btn = document.querySelector("#updateInstallBtn");
       var status = document.querySelector("#updateStatus");

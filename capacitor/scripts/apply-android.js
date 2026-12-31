@@ -2,14 +2,23 @@
 /*
  * Wine Manager — personnalise le projet Android généré par « cap add android » :
  *   1) icône de lancement (logo Wine Manager) ;
- *   2) bouton retour du téléphone (MainActivity.java qui appelle window.wmRetour).
+ *   2) bouton retour du téléphone et mise à jour intégrée (MainActivity.java :
+ *      window.wmRetour et pont window.WMUpdate qui télécharge l’APK et ouvre
+ *      l’écran d’installation Android) ;
+ *   3) manifeste : permission REQUEST_INSTALL_PACKAGES et FileProvider
+ *      (res/xml/file_paths.xml, cache « maj/ ») pour partager l’APK téléchargée ;
+ *   4) signature fixe (signing/wm-update.p12) : toutes les versions sont signées
+ *      avec la même clé, Android accepte donc la mise à jour par-dessus sans
+ *      désinstaller ni perdre les données.
  * Usage : node scripts/apply-android.js   (depuis capacitor/, après « cap sync android » et avant Gradle)
  *
  * Source : resources/mipmap-<densité>/{ic_launcher,ic_launcher_round,ic_launcher_foreground}.png
  * Cible  : android/app/src/main/res/mipmap-<densité>/ (mêmes fichiers), plus
  *          res/values/ic_launcher_background.xml (couleur #571226) et
  *          res/mipmap-anydpi-v26/ic_launcher{,_round}.xml (icône adaptative) ;
- *          native/MainActivity.java → android/app/src/main/java/<appId>/MainActivity.java.
+ *          native/MainActivity.java → android/app/src/main/java/<appId>/MainActivity.java ;
+ *          AndroidManifest.xml (permission + FileProvider) et res/xml/file_paths.xml ;
+ *          signing/wm-update.p12 → android/app/wm-update.p12 + signingConfigs dans build.gradle.
  * Script idempotent, sans dépendance npm (Node >= 18).
  */
 "use strict";
@@ -102,4 +111,91 @@ if (fs.existsSync(manifestPath)) {
   if (!/android:name="\.MainActivity"/.test(manifest2) && !manifest2.includes(appId + ".MainActivity")) stop("AndroidManifest.xml ne déclare pas .MainActivity");
 }
 
-console.log("apply-android : " + copied + " icônes copiées dans " + DENSITIES.length + " densités, fond " + BACKGROUND_COLOR + ", icônes adaptatives écrites (mipmap-anydpi-v26), MainActivity.java (bouton retour) installé.");
+// 6) Manifeste : permission d’installer une APK + FileProvider pour partager l’APK téléchargée.
+const filePathsPath = path.join(RES, "xml", "file_paths.xml");
+if (!fs.existsSync(manifestPath)) stop("AndroidManifest.xml introuvable : " + manifestPath);
+let manifestSrc = fs.readFileSync(manifestPath, "utf8");
+let manifestModifie = false;
+if (manifestSrc.indexOf("REQUEST_INSTALL_PACKAGES") === -1) {
+  if (manifestSrc.indexOf("</manifest>") === -1) stop("AndroidManifest.xml sans balise </manifest>");
+  manifestSrc = manifestSrc.replace("</manifest>", '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>');
+  manifestModifie = true;
+}
+if (manifestSrc.indexOf("androidx.core.content.FileProvider") === -1) {
+  if (manifestSrc.indexOf("</application>") === -1) stop("AndroidManifest.xml sans balise </application>");
+  const fournisseur = [
+    '        <provider',
+    '            android:name="androidx.core.content.FileProvider"',
+    '            android:authorities="${applicationId}.fileprovider"',
+    '            android:exported="false"',
+    '            android:grantUriPermissions="true">',
+    '            <meta-data',
+    '                android:name="android.support.FILE_PROVIDER_PATHS"',
+    '                android:resource="@xml/file_paths" />',
+    '        </provider>',
+    ''
+  ].join("\n");
+  const fermeApp = manifestSrc.indexOf("    </application>") !== -1 ? "    </application>" : "</application>";
+  manifestSrc = manifestSrc.replace(fermeApp, fournisseur + fermeApp);
+  manifestModifie = true;
+}
+if (manifestModifie) fs.writeFileSync(manifestPath, manifestSrc, "utf8");
+
+// res/xml/file_paths.xml : le cache de l’application (dont maj/) doit être partageable via FileProvider.
+fs.mkdirSync(path.dirname(filePathsPath), { recursive: true });
+if (!fs.existsSync(filePathsPath)) {
+  const chemins = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<paths xmlns:android="http://schemas.android.com/apk/res/android">',
+    '    <cache-path name="wm_update" path="maj/" />',
+    "</paths>",
+    ""
+  ].join("\n");
+  fs.writeFileSync(filePathsPath, chemins, "utf8");
+} else {
+  const chemins = fs.readFileSync(filePathsPath, "utf8");
+  if (chemins.indexOf("<cache-path") === -1) {
+    if (chemins.indexOf("</paths>") === -1) stop("res/xml/file_paths.xml sans balise </paths>");
+    fs.writeFileSync(filePathsPath, chemins.replace("</paths>", '    <cache-path name="wm_update" path="maj/" />\n</paths>'), "utf8");
+  }
+}
+const manifestFinal = fs.readFileSync(manifestPath, "utf8");
+if (manifestFinal.indexOf("REQUEST_INSTALL_PACKAGES") === -1) stop("permission REQUEST_INSTALL_PACKAGES absente du manifeste");
+if (manifestFinal.indexOf("androidx.core.content.FileProvider") === -1) stop("FileProvider absent du manifeste");
+if (!fs.existsSync(filePathsPath) || fs.readFileSync(filePathsPath, "utf8").indexOf("<cache-path") === -1) stop("res/xml/file_paths.xml sans cache-path");
+console.log("Manifeste : permission REQUEST_INSTALL_PACKAGES, FileProvider " + appId + ".fileprovider, res/xml/file_paths.xml (cache maj/).");
+
+// 7) Signature fixe : la même clé pour toutes les versions, sinon Android refuse la mise à jour par-dessus.
+const p12Src = path.join(ROOT, "signing", "wm-update.p12");
+const gradlePath = path.join(ROOT, "android", "app", "build.gradle");
+if (!fs.existsSync(p12Src)) stop("fichier source manquant : " + p12Src);
+const p12 = fs.readFileSync(p12Src);
+if (p12.length < 100 || p12[0] !== 0x30) stop("signing/wm-update.p12 n’est pas un fichier PKCS12 valide");
+fs.copyFileSync(p12Src, path.join(ROOT, "android", "app", "wm-update.p12"));
+if (!fs.existsSync(gradlePath)) stop("build.gradle introuvable : " + gradlePath);
+let gradle = fs.readFileSync(gradlePath, "utf8");
+if (gradle.indexOf("wm-update.p12") === -1) {
+  const blocAndroid = gradle.match(/android \{\r?\n/);
+  if (!blocAndroid) stop("bloc « android { » introuvable dans android/app/build.gradle");
+  const nl = gradle.indexOf("\r\n") !== -1 ? "\r\n" : "\n";
+  const signature = [
+    "    signingConfigs {",
+    "        debug {",
+    '            storeFile file("wm-update.p12")',
+    '            storePassword "android"',
+    '            keyAlias "wm-update"',
+    '            keyPassword "android"',
+    "        }",
+    "    }",
+    ""
+  ].join(nl);
+  const pos = blocAndroid.index + blocAndroid[0].length;
+  gradle = gradle.slice(0, pos) + signature + gradle.slice(pos);
+  fs.writeFileSync(gradlePath, gradle, "utf8");
+}
+const gradleFinal = fs.readFileSync(gradlePath, "utf8");
+if (gradleFinal.indexOf('storeFile file("wm-update.p12")') === -1) stop("signingConfigs wm-update.p12 absent de build.gradle");
+if (!/keyAlias "wm-update"/.test(gradleFinal)) stop("keyAlias wm-update absent de build.gradle");
+console.log("Signature : clé fixe signing/wm-update.p12 copiée dans android/app/, signingConfigs.debug réglée (alias wm-update).");
+
+console.log("apply-android : " + copied + " icônes copiées dans " + DENSITIES.length + " densités, fond " + BACKGROUND_COLOR + ", icônes adaptatives écrites (mipmap-anydpi-v26), MainActivity.java (retour + mise à jour APK) installé, permission d’installation + FileProvider + signature fixe prêts.");

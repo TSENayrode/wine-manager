@@ -26,6 +26,7 @@ let wishAnswers = { color: "Tous", aromas: [], style: "Peu importe", pairing: ""
 let wishResults = null;              // résultat calculé (liste triée + critères)
 let wishShowAll = false;             // afficher aussi les vins qui correspondent peu
 let pendingUpdate = null;            // dernière version trouvée sur GitHub
+let majApkTag = "";                  // version de l’APK en cours de téléchargement/installation (application Android)
 let appVersion = "";                 // version du programme renvoyée par /api/version
 let updateInfo = { status: "idle", latest: "", html: "", checkedAt: 0 };
 let notesWineId = null;              // vin dont on consulte les notes (fenêtre ouverte depuis le Stock)
@@ -1364,6 +1365,11 @@ function estApplicationAndroid(){
     return false;
   }catch(e){ return false; }
 }
+// Vrai dans l’APK Android récente : le pont natif window.WMUpdate (MainActivity.java) sait télécharger
+// la nouvelle APK et ouvrir l’écran d’installation Android. Faux dans le navigateur/PWA et sur PC.
+function estApkAndroid(){
+  return estApplicationAndroid() && !!window.WMUpdate && typeof window.WMUpdate.installer === "function";
+}
 // Vrai sur iPhone / iPad / iPod (Safari ou PWA), y compris l’iPadOS qui se présente comme un Mac tactile.
 function estAppareilIOS(){
   try{
@@ -1441,16 +1447,19 @@ async function checkForUpdates(manual, silent){
     const rel = await res.json();
     const tag = String(rel.tag_name || rel.name || "").trim();
     if (!/^[A-Za-z0-9._-]+$/.test(tag)) throw new Error("Version publiée illisible");
-    const asset = (rel.assets || []).find(a => a.name === "WineManager.exe");
+    const apkAndroid = estApkAndroid();
+    const asset = (rel.assets || []).find(a => a.name === (apkAndroid ? "WineManager-android.apk" : "WineManager.exe"));
     const cmp = appVersion ? compareVersions(tag, appVersion) : 0;
-    pendingUpdate = { tag, url: asset ? asset.browser_download_url : "", size: asset ? asset.size : 0, notes: rel.html_url || "", date: rel.published_at || "" };
+    pendingUpdate = { tag, url: asset ? asset.browser_download_url : "", size: asset ? asset.size : 0, notes: rel.html_url || "", date: rel.published_at || "", apk: apkAndroid };
     updateInfo.latest = tag; updateInfo.checkedAt = Date.now();
     if (latestEl) latestEl.textContent = tag + (asset ? " (" + (asset.size / 1048576).toFixed(1).replace(".", ",") + " Mo)" : "");
     if (!appVersion){ setUpdateStatus("Impossible de connaître la version installée.", "err"); updateBadges(false); return; }
     if (cmp > 0 && asset){
       updateInfo.status = "available";
       updateBadges(true);
-      setUpdateStatus("🎉 La version <b>" + esc(tag) + "</b> est disponible (vous avez la " + esc(appVersion) + "). Cliquez « Installer la mise à jour » : Wine Manager télécharge la nouvelle version, redémarre et vos données restent intactes.", "ok");
+      setUpdateStatus(apkAndroid
+        ? "🎉 La version <b>" + esc(tag) + "</b> est disponible (vous avez la " + esc(appVersion) + "). Cliquez « Installer la mise à jour » : Wine Manager télécharge la nouvelle APK, puis Android propose de l’installer par-dessus. Vos données restent intactes."
+        : "🎉 La version <b>" + esc(tag) + "</b> est disponible (vous avez la " + esc(appVersion) + "). Cliquez « Installer la mise à jour » : Wine Manager télécharge la nouvelle version, redémarre et vos données restent intactes.", "ok");
     } else {
       updateInfo.status = "uptodate";
       pendingUpdate = null;
@@ -1469,6 +1478,9 @@ async function checkForUpdates(manual, silent){
 async function installUpdate(){
   const u = pendingUpdate;
   if (!u || !u.tag || updateInfo.status !== "available"){ toast("Aucune mise à jour à installer", true); return; }
+  // Application Android (APK) : la nouvelle APK est téléchargée par le pont natif window.WMUpdate,
+  // puis Android ouvre son écran d’installation (les données de l’application sont conservées).
+  if (estApkAndroid()){ installerMajApk(u); return; }
   const btn = $("#updateInstallBtn"), chk = $("#updateCheckBtn");
   const prog = $("#updateProgress"), bar = $("#upBarFill"), ptxt = $("#updateProgressTxt");
   if (btn){ btn.disabled = true; btn.textContent = "Installation en cours…"; }
@@ -1511,6 +1523,55 @@ async function installUpdate(){
     poll();
   }
 }
+// Mise à jour de l’APK Android (application native) : progression affichée grâce aux états envoyés par Java.
+function installerMajApk(u){
+  const btn = $("#updateInstallBtn"), chk = $("#updateCheckBtn");
+  const prog = $("#updateProgress"), bar = $("#upBarFill"), ptxt = $("#updateProgressTxt");
+  majApkTag = u.tag;
+  if (btn){ btn.disabled = true; btn.textContent = "Téléchargement en cours…"; }
+  if (chk) chk.disabled = true;
+  if (prog) prog.hidden = false;
+  const setProg = (msg, pct) => { if (ptxt) ptxt.textContent = msg; if (bar){ bar.style.width = (pct == null ? "45%" : pct + "%"); bar.classList.toggle("indeterminate", pct == null); } };
+  setProg("Téléchargement de la version " + majApkTag + "… (environ " + (u.size ? (u.size / 1048576).toFixed(1).replace(".", ",") + " Mo" : "quelques Mo") + ")", null);
+  setUpdateStatus("Téléchargement de la nouvelle APK en cours : ne fermez pas Wine Manager.", "pending");
+  try{
+    window.WMUpdate.installer(u.url, majApkTag);
+  }catch(err){
+    window.wmMajApkEtat({ etat: "erreur", code: "pont", detail: err && err.message ? err.message : "" });
+  }
+}
+// Appelé par l’activité Android (MainActivity.java) : window.wmMajApkEtat({ etat: "telechargement" | "permission" | "installation" | "attente" | "erreur", ... }).
+window.wmMajApkEtat = function(info){
+  info = info || {};
+  const tag = majApkTag || (pendingUpdate && pendingUpdate.tag) || "";
+  const btn = $("#updateInstallBtn"), chk = $("#updateCheckBtn");
+  const prog = $("#updateProgress"), bar = $("#upBarFill"), ptxt = $("#updateProgressTxt");
+  const setProg = (msg, pct) => { if (ptxt) ptxt.textContent = msg; if (bar){ bar.style.width = (pct == null ? "45%" : pct + "%"); bar.classList.toggle("indeterminate", pct == null); } };
+  const finir = () => { if (btn){ btn.disabled = false; btn.textContent = "⬆️ Installer la mise à jour"; } if (chk) chk.disabled = false; };
+  const etat = String(info.etat || "");
+  if (etat === "telechargement"){
+    const pct = Math.max(0, Math.min(100, parseInt(info.pct, 10) || 0));
+    const mo = n => (Number(n) / 1048576).toFixed(1).replace(".", ",");
+    if (prog) prog.hidden = false;
+    setProg("Téléchargement de la version " + tag + "… " + pct + " %" + (Number(info.total) > 0 ? " (" + mo(info.recu || 0) + " / " + mo(info.total) + " Mo)" : ""), pct);
+    setUpdateStatus("Téléchargement de la nouvelle APK en cours : ne fermez pas Wine Manager.", "pending");
+  } else if (etat === "permission"){
+    setProg("Téléchargement terminé ✓ — autorisez Wine Manager à installer des applications, puis revenez dans Wine Manager.", 100);
+    setUpdateStatus("📲 Android demande d’autoriser l’installation d’applications inconnues pour Wine Manager : activez le réglage, revenez dans Wine Manager puis cliquez à nouveau « Installer la mise à jour ».", "pending");
+    finir();
+  } else if (etat === "installation"){
+    setProg("Téléchargement terminé ✓ — Android propose d’installer la version " + tag + ".", 100);
+    setUpdateStatus("📲 Suivez l’écran d’installation Android pour terminer la mise à jour vers la version " + esc(tag) + ". Vos données restent intactes.", "ok");
+    finir();
+  } else if (etat === "attente"){
+    setUpdateStatus("Un téléchargement de mise à jour est déjà en cours, patientez quelques instants.", "pending");
+  } else if (etat === "erreur"){
+    if (prog) prog.hidden = true;
+    const details = { adresse: "adresse de téléchargement invalide", dossier: "impossible d’écrire dans le cache de l’application", http: "GitHub a refusé le téléchargement", incomplet: "fichier téléchargé incomplet", telechargement: "erreur réseau pendant le téléchargement", installation: "Android n’a pas pu ouvrir l’écran d’installation", pont: "liaison avec Android indisponible" };
+    setUpdateStatus("⚠️ Mise à jour impossible : " + esc(details[info.code] || "erreur inconnue") + (info.detail ? " (" + esc(String(info.detail).slice(0, 160)) + ")" : "") + ". Votre version actuelle reste utilisable ; vérifiez la connexion puis réessayez, ou téléchargez l’APK sur github.com/" + UPDATE_REPO + "/releases.", "err");
+    finir();
+  }
+};
 function openSettingsUpdates(){
   if (currentTab !== "settings") setTab("settings");
   const card = $("#updateCard");
