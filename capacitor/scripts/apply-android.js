@@ -9,7 +9,13 @@
  *      (res/xml/file_paths.xml, cache « maj/ ») pour partager l’APK téléchargée ;
  *   4) signature fixe (signing/wm-update.p12) : toutes les versions sont signées
  *      avec la même clé, Android accepte donc la mise à jour par-dessus sans
- *      désinstaller ni perdre les données.
+ *      désinstaller ni perdre les données ;
+ *   5) zones de sécurité : barres système bordeaux (comme la couleur de thème de la
+ *      PWA) et fond de fenêtre assorti (res/values/styles.xml). Avec
+ *      « android.adjustMarginsForEdgeToEdge = auto » (capacitor.config.json),
+ *      Android 15+ place la WebView sous les barres système en lui ajoutant des
+ *      marges natives : l’heure, la batterie, l’encoche et la barre de gestes ne
+ *      recouvrent plus l’interface.
  * Usage : node scripts/apply-android.js   (depuis capacitor/, après « cap sync android » et avant Gradle)
  *
  * Source : resources/mipmap-<densité>/{ic_launcher,ic_launcher_round,ic_launcher_foreground}.png
@@ -197,5 +203,48 @@ const gradleFinal = fs.readFileSync(gradlePath, "utf8");
 if (gradleFinal.indexOf('storeFile file("wm-update.p12")') === -1) stop("signingConfigs wm-update.p12 absent de build.gradle");
 if (!/keyAlias "wm-update"/.test(gradleFinal)) stop("keyAlias wm-update absent de build.gradle");
 console.log("Signature : clé fixe signing/wm-update.p12 copiée dans android/app/, signingConfigs.debug réglée (alias wm-update).");
+
+// 8) Zones de sécurité Android : barres système bordeaux (même couleur que le theme-color de la PWA) et fond de fenêtre assorti.
+//    Avec « android.adjustMarginsForEdgeToEdge = auto » (capacitor.config.json), Android 15+ applique des marges natives à la WebView
+//    (systemBars + displayCutout) : le haut de l’interface n’est plus recouvert par l’heure, la batterie ou l’encoche, ni le bas par la barre de gestes.
+//    La bande visible derrière les barres système prend la couleur de fond de fenêtre ci-dessous.
+const stylesPath = path.join(RES, "values", "styles.xml");
+if (!fs.existsSync(stylesPath)) stop("res/values/styles.xml introuvable : " + stylesPath);
+const BARRE_COULEUR = "#5c1226";
+const themeItems = [
+  ["android:windowBackground", BARRE_COULEUR],
+  ["android:statusBarColor", BARRE_COULEUR],
+  ["android:windowLightStatusBar", "false"],
+  ["android:windowLightNavigationBar", "false"]
+];
+const OUVERTURE_THEME = '<style name="AppTheme.NoActionBar"';
+let styles = fs.readFileSync(stylesPath, "utf8");
+const debutTheme = styles.indexOf(OUVERTURE_THEME);
+if (debutTheme === -1) stop("style AppTheme.NoActionBar introuvable dans res/values/styles.xml");
+const finTheme = styles.indexOf("</style>", debutTheme);
+if (finTheme === -1) stop("balise </style> de AppTheme.NoActionBar introuvable dans res/values/styles.xml");
+const blocTheme = styles.slice(debutTheme, finTheme);
+const nlStyles = styles.indexOf("\r\n") !== -1 ? "\r\n" : "\n";
+const ajouts = [];
+for (const item of themeItems) {
+  if (blocTheme.indexOf('<item name="' + item[0] + '">') === -1) ajouts.push('        <item name="' + item[0] + '">' + item[1] + "</item>");
+}
+let themeModifie = false;
+if (ajouts.length) {
+  // Insertion avant la ligne de fermeture </style> du thème (en gardant l’indentation existante).
+  const debutLigne = styles.lastIndexOf("\n", finTheme) + 1;
+  const indentation = /^[ \t]*$/.test(styles.slice(debutLigne, finTheme)) ? debutLigne : finTheme;
+  styles = styles.slice(0, indentation) + ajouts.join(nlStyles) + nlStyles + styles.slice(indentation);
+  fs.writeFileSync(stylesPath, styles, "utf8");
+  themeModifie = true;
+}
+const stylesFinal = fs.readFileSync(stylesPath, "utf8");
+const debutFinal = stylesFinal.indexOf(OUVERTURE_THEME);
+const blocFinal = stylesFinal.slice(debutFinal, stylesFinal.indexOf("</style>", debutFinal));
+for (const item of themeItems) {
+  if (blocFinal.indexOf('name="' + item[0] + '">' + item[1] + "<") === -1) stop("réglage " + item[0] + " = " + item[1] + " absent de AppTheme.NoActionBar");
+}
+console.log("Zones de sécurité : " + (themeModifie ? "thème Android complété" : "thème Android déjà réglé") + " (barres " + BARRE_COULEUR + ", icônes claires, fond de fenêtre " + BARRE_COULEUR + ").");
+
 
 console.log("apply-android : " + copied + " icônes copiées dans " + DENSITIES.length + " densités, fond " + BACKGROUND_COLOR + ", icônes adaptatives écrites (mipmap-anydpi-v26), MainActivity.java (retour + mise à jour APK) installé, permission d’installation + FileProvider + signature fixe prêts.");

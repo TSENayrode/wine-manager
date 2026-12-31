@@ -1092,6 +1092,106 @@ test("mise à jour de l’APK Android : pont natif WMUpdate, signature fixe et b
   assert.equal(typeof ctxAncien.WMStatic.version, "string");
 });
 
+test("zones de sécurité mobiles : encoche, heure, batterie et barre de gestes (safe-area CSS + marges natives Android)", async () => {
+  const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(ROOT, "web", "style.css"), "utf8");
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, "capacitor", "capacitor.config.json"), "utf8"));
+  const apply = fs.readFileSync(path.join(ROOT, "capacitor", "scripts", "apply-android.js"), "utf8");
+  const capReadme = fs.readFileSync(path.join(ROOT, "capacitor", "README.md"), "utf8");
+
+  // 1) PWA / navigateur : la page occupe tout l’écran et lit les zones de sécurité (iPhone à encoche, Android bord-à-bord).
+  assert.ok(html.indexOf('content="width=device-width, initial-scale=1, viewport-fit=cover"') !== -1, "viewport-fit=cover dans web/index.html");
+  for (const cote of ["top", "right", "bottom", "left"]) {
+    assert.ok(css.indexOf("--safe-" + cote + ":env(safe-area-inset-" + cote + ",0px)") !== -1, "variable --safe-" + cote + " définie");
+  }
+  // Toutes les règles passent par ces variables (sinon un côté serait oublié) : les env() ne sont définis qu’une seule fois, sur la ligne des variables.
+  const lignesCss = css.split(/\r?\n/);
+  const lignesEnv = lignesCss.filter((l) => l.indexOf("env(safe-area-inset") !== -1);
+  assert.equal(lignesEnv.length, 1, "env(safe-area-inset-*) définis uniquement dans les variables --safe-*");
+  assert.ok(lignesEnv[0].indexOf("--safe-top:env(safe-area-inset-top,0px); --safe-right:env(safe-area-inset-right,0px); --safe-bottom:env(safe-area-inset-bottom,0px); --safe-left:env(safe-area-inset-left,0px);") !== -1, "les quatre côtés ont leur variable");
+
+  function regle(sel, depuis) {
+    const i = css.indexOf(sel, depuis || 0);
+    assert.ok(i !== -1, "règle CSS introuvable : " + sel);
+    return css.slice(i, css.indexOf("}", i));
+  }
+
+  // 2) Barre du haut : le fond s’étend jusque sous l’heure et la batterie, le texte descend de la hauteur de la zone de sécurité.
+  const topbar = regle(".topbar{");
+  assert.ok(topbar.indexOf("padding:calc(16px + var(--safe-top)) calc(22px + var(--safe-right)) 16px calc(22px + var(--safe-left))") !== -1, "barre du haut (base) : marge haute += safe-top");
+  assert.ok(topbar.indexOf("margin:0 calc(-22px - var(--safe-right)) 0 calc(-22px - var(--safe-left))") !== -1, "barre du haut (base) : fond étiré jusqu’aux bords");
+  assert.ok(topbar.indexOf("position:sticky;top:0") !== -1, "barre du haut toujours collante en haut");
+
+  // Menu latéral (PC/tablette) et tiroir mobile : zones haute, basse et gauche.
+  const sidebar = regle(".sidebar{");
+  assert.ok(sidebar.indexOf("padding:calc(22px + var(--safe-top)) 18px calc(22px + var(--safe-bottom)) calc(18px + var(--safe-left))") !== -1, "barre latérale : zones de sécurité haute, basse et gauche");
+  assert.ok(sidebar.indexOf("height:100vh;height:100dvh") !== -1, "barre latérale : hauteur dynamique (barre d’adresse mobile)");
+  const tiroir = regle(".sidebar{", css.indexOf("@media (max-width:820px)"));
+  assert.ok(tiroir.indexOf("position:fixed") !== -1 && tiroir.indexOf("padding") === -1, "tiroir mobile : garde les marges de sécurité de la barre latérale");
+  assert.ok(regle(".sidebar{", css.indexOf("@media (max-height:860px)")).indexOf("padding:calc(16px + var(--safe-top)) 14px calc(16px + var(--safe-bottom)) calc(14px + var(--safe-left))") !== -1, "barre latérale compacte (petits écrans) : marges conservées");
+
+  // Contenu et barre de navigation basse (≤ 820 px puis ≤ 720 px).
+  assert.ok(css.indexOf(".main{padding:0 calc(14px + var(--safe-right)) calc(32px + var(--safe-bottom)) calc(14px + var(--safe-left))}") !== -1, "contenu tablette (≤ 820 px) : safe right/bottom/left");
+  assert.ok(css.indexOf(".topbar{margin:0 calc(-14px - var(--safe-right)) 0 calc(-14px - var(--safe-left));padding:calc(12px + var(--safe-top)) calc(14px + var(--safe-right)) 12px calc(14px + var(--safe-left))}") !== -1, "barre du haut tablette (≤ 820 px) : safe top/right/left");
+  assert.ok(css.indexOf(".main{padding:0 calc(12px + var(--safe-right)) calc(96px + var(--safe-bottom)) calc(12px + var(--safe-left))}") !== -1, "contenu téléphone (≤ 720 px) : safe right/bottom/left");
+  assert.ok(css.indexOf(".topbar{margin:0 calc(-12px - var(--safe-right)) 0 calc(-12px - var(--safe-left));padding:calc(10px + var(--safe-top)) calc(12px + var(--safe-right)) 10px calc(12px + var(--safe-left));gap:10px}") !== -1, "barre du haut téléphone (≤ 720 px) : safe top/right/left");
+  const navBasse = regle(".mobile-nav{display:grid", css.indexOf("@media (max-width:720px)"));
+  assert.ok(navBasse.indexOf("padding:4px calc(4px + var(--safe-right)) calc(4px + var(--safe-bottom)) calc(4px + var(--safe-left))") !== -1, "navigation basse : barre de gestes (safe bottom) et encoche en paysage (left/right)");
+  assert.ok(css.indexOf(".toast{bottom:calc(86px + var(--safe-bottom));z-index:95}") !== -1, "toast mobile au-dessus de la navigation basse et de la barre de gestes");
+  assert.ok(regle(".toast{").indexOf("bottom:calc(22px + var(--safe-bottom))") !== -1, "toast (base) : safe bottom");
+  assert.ok(css.indexOf(".app{display:flex;min-height:100vh;min-height:100dvh}") !== -1, "hauteur dynamique 100dvh (barre d’adresse mobile)");
+
+  // Fenêtres et panneaux : jamais sous l’heure, la batterie, l’encoche ou la barre de gestes.
+  assert.ok(regle(".taste-picker{").indexOf("padding:calc(5vh + var(--safe-top)) calc(14px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(14px + var(--safe-left))") !== -1, "fenêtre Nouvelle dégustation : quatre zones");
+  assert.ok(regle(".photo-lightbox{").indexOf("padding:calc(18px + var(--safe-top)) calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left))") !== -1, "visionneuse photo : quatre zones");
+  assert.ok(regle(".photo-lightbox-x{").indexOf("top:calc(14px + var(--safe-top));right:calc(14px + var(--safe-right))") !== -1, "bouton fermer de la visionneuse : sous l’heure et l’encoche");
+  assert.ok(regle(".wish-modal{").indexOf("padding:calc(5vh + var(--safe-top)) calc(14px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(14px + var(--safe-left))") !== -1, "fenêtre Selon mes envies : quatre zones");
+  // Les règles compactes (≤ 520 px) ne doivent pas écraser ces marges.
+  assert.ok(css.indexOf(".taste-picker{padding:calc(12px + var(--safe-top)) calc(10px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(10px + var(--safe-left))}") !== -1, "fenêtre Nouvelle dégustation compacte (≤ 520 px) : quatre zones conservées");
+  assert.ok(css.indexOf(".wish-modal{padding:calc(10px + var(--safe-top)) calc(8px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(8px + var(--safe-left))}") !== -1, "fenêtre Selon mes envies compacte (≤ 520 px) : quatre zones conservées");
+  assert.ok(css.indexOf(".wish-box.notes-box{width:min(680px,100%);max-height:calc(88vh - var(--safe-top) - var(--safe-bottom));") !== -1 && css.indexOf(".wish-box.notes-box{max-height:calc(92vh - var(--safe-top) - var(--safe-bottom))}") !== -1, "fenêtres Notes et Rachat : hauteur réduite des zones de sécurité");
+  // Aucune règle ne redéfinit un padding fixe en pixels sur une fenêtre déjà sécurisée (hors boutons/éléments internes).
+  for (const sel of [".taste-picker{", ".wish-modal{"]) {
+    let i = css.indexOf(sel), n = 0;
+    while (i !== -1) {
+      const bloc = css.slice(i, css.indexOf("}", i));
+      if (bloc.indexOf("padding:") !== -1) {
+        n++;
+        assert.ok(bloc.indexOf("var(--safe-top)") !== -1 && bloc.indexOf("var(--safe-right)") !== -1 && bloc.indexOf("var(--safe-bottom)") !== -1 && bloc.indexOf("var(--safe-left)") !== -1, "règle " + sel + " avec padding : les quatre zones de sécurité sont conservées");
+      }
+      i = css.indexOf(sel, i + 1);
+    }
+    assert.ok(n >= 2, "surcharge compacte présente pour " + sel + " (" + n + " règles avec padding)");
+  }
+  for (const [nom, sel, classe] of [["Import web", ".web-modal{", ".web-box{"], ["Fiche technique", ".fiche-modal{", ".fiche-box{"], ["Carte d’origine", ".origin-modal{", ".origin-box{"]]) {
+    assert.ok(regle(sel).indexOf("padding:calc(18px + var(--safe-top)) calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left))") !== -1, "fenêtre " + nom + " (base) : quatre zones");
+    assert.ok(regle(classe).indexOf("max-height:calc(100vh - 36px - var(--safe-top) - var(--safe-bottom))") !== -1, "fenêtre " + nom + " : hauteur réduite des zones de sécurité");
+  }
+  assert.ok(css.indexOf(".web-modal{align-items:flex-start;padding:calc(10px + var(--safe-top)) calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left))}") !== -1, "fenêtre Import web mobile : quatre zones");
+  assert.ok(css.indexOf(".web-box{max-height:calc(100vh - 20px - var(--safe-top) - var(--safe-bottom));overflow:auto;padding:14px 14px 12px}") !== -1, "fenêtre Import web mobile : hauteur réduite");
+  assert.ok(css.indexOf(".fiche-modal{align-items:flex-start;padding:calc(10px + var(--safe-top)) calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left))}") !== -1, "fenêtre Fiche technique mobile : quatre zones");
+  assert.ok(css.indexOf(".fiche-box{max-height:calc(100vh - 20px - var(--safe-top) - var(--safe-bottom));overflow:auto;padding:14px 14px 12px}") !== -1, "fenêtre Fiche technique mobile : hauteur réduite");
+  assert.ok(css.indexOf(".origin-box{width:100%;max-height:none;height:100%;border-radius:0;border:0;padding:calc(12px + var(--safe-top)) calc(14px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(14px + var(--safe-left))}") !== -1, "carte d’origine plein écran : quatre zones");
+  assert.ok(regle(".ws-box{").indexOf("padding:6px calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left))") !== -1, "feuille Options du vin : safe right/bottom/left");
+  assert.ok(regle(".tour-card{").indexOf("max-height:calc(100vh - 24px - var(--safe-top) - var(--safe-bottom))") !== -1, "visite guidée : hauteur réduite des zones de sécurité");
+  const panneau = regle(".cell-action{");
+  assert.ok(panneau.indexOf("right:calc(22px + var(--safe-right));bottom:calc(22px + var(--safe-bottom))") !== -1, "panneau de choix du vin (base) : safe right/bottom");
+  assert.ok(css.indexOf(".cell-action{left:calc(10px + var(--safe-left));right:calc(10px + var(--safe-right));bottom:calc(82px + var(--safe-bottom));width:auto;") !== -1, "panneau de choix du vin mobile : safe left/right/bottom");
+
+  // 3) APK Android : marges natives sous les barres système sur Android 15+ (bord-à-bord imposé) et barres bordeaux.
+  assert.equal(cfg.appId, "com.tsenayrode.winemanager");
+  assert.ok(cfg.android && cfg.android.adjustMarginsForEdgeToEdge === "auto", "capacitor.config.json : android.adjustMarginsForEdgeToEdge = auto");
+  assert.ok(apply.indexOf("const BARRE_COULEUR = \"#5c1226\";") !== -1, "apply-android.js : couleur bordeaux des barres système (= theme-color de la PWA)");
+  for (const nom of ["android:windowBackground", "android:statusBarColor", "android:windowLightStatusBar", "android:windowLightNavigationBar"]) {
+    assert.ok(apply.indexOf('["' + nom + '"') !== -1, "apply-android.js : réglage " + nom);
+  }
+  assert.ok(apply.indexOf('path.join(RES, "values", "styles.xml")') !== -1 && apply.indexOf("AppTheme.NoActionBar") !== -1, "apply-android.js : thème AppTheme.NoActionBar dans res/values/styles.xml");
+  assert.ok(apply.indexOf('console.log("Zones de sécurité : "') !== -1, "apply-android.js : étape zones de sécurité exécutée");
+  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
+  assert.ok(yml.indexOf("run: node scripts/apply-android.js") !== -1 && yml.indexOf("apply-android.js") < yml.indexOf("assembleDebug --no-daemon"), "CI : thème et marges appliqués avant la compilation Gradle");
+  assert.ok(capReadme.indexOf("adjustMarginsForEdgeToEdge") !== -1 && capReadme.indexOf("Zones de sécurité") !== -1, "README capacitor : zones de sécurité documentées");
+});
+
 // ---------------------------------------------------------------------------
 // Exécution
 // ---------------------------------------------------------------------------
