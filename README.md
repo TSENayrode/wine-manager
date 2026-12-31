@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.8.0)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.9.0)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -15,7 +15,7 @@ cargo run --release
 ```
 
 ## Architecture
-- `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`), avec `web/geo.js` + `web/geo-data.js` / `web/geo-maps.js` (carte d'origine : 41 pays, 424 régions, 1 245 AOC, 1 131 zones administratives réelles issues des fonds Simplemaps / Natural Earth) et `web/fiche.js` (aperçu, PDF et impression de la fiche technique)
+- `web/index.html`, `web/style.css`, `web/app.js` — tout le frontend (embarqué dans l'exe au build via `include_str!`), avec `web/geo.js` + `web/geo-data.js` / `web/geo-maps.js` (carte d'origine : 41 pays, 424 régions, 1 245 AOC, 1 131 zones administratives réelles issues des fonds Simplemaps / Natural Earth, et 44 sous-régions viticoles dessinées avec leurs contours réels, leurs zones et leurs AOC) et `web/fiche.js` (aperçu, PDF et impression de la fiche technique)
 - `mobile/` — version mobile statique (sans serveur) : `wm-static.js` (stockage navigateur à la place de l'API Rust), `sw.js` et `manifest.webmanifest` (PWA), icônes ; assemblée dans `dist-mobile/` par `wm-tools/build-mobile.js` et testée par `wm-tools/test-static.js`
 - `.github/workflows/pages.yml` — GitHub Action : tests, construction de la version mobile et publication sur GitHub Pages
 - `src/server.rs` — serveur HTTP `tiny_http` + API JSON (`/api/state`, `/api/wines`, `/api/wines/fiche`, `/api/aocs`, `/api/web/search`, `/api/web/fetch`, `/api/tastings`, `/api/plan/update`, `/api/version`, `/api/update/install`…)
@@ -73,9 +73,10 @@ La version mobile est assemblée dans `dist-mobile/` par `node wm-tools/build-mo
 - **🎨 Thèmes** : cinq ambiances visuelles dans Paramètres (Bordeaux classique, Or & Ivoire, Rosé & Olivier, Forêt & Cuivre, Nuit & Champagne sombre), mémorisées sur l'ordinateur
 - **⬆️ Mise à jour intégrée** : vérifie la dernière version publiée sur GitHub et, si besoin, la télécharge, remplace le programme et redémarre l'application (bouton dans la barre latérale ou dans Paramètres)
 - **🎓 Guide de démarrage** : visite guidée en 11 étapes (bienvenue, accueil, stock, carte d'un vin, dégustation, ajout d'un vin, plan de cave, « Selon mes envies », thèmes et mises à jour) qui met l'élément concerné en surbrillance et affiche le bon onglet derrière ; proposée une seule fois au premier lancement, relançable à tout moment par « 🎓 Guide de démarrage » dans le menu ou dans Paramètres
-- **👃 Dégustation** : l'onglet s'ouvre sur **vos notes déjà prises**, toutes dépliées et rangées par vin ; bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock**, la fiche de saisie passe alors au-dessus des notes et se referme après enregistrement ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (rail horizontal Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; étoile en Y à trois branches pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
-- **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables ; cases cliquables (plusieurs à la fois) puis choix du vin dans un panneau flottant avec recherche ; un même vin peut occuper plusieurs cases ; aperçu de la cave cliquable sur l'Accueil (voir ci-dessous)
+- **👃 Dégustation** : l'onglet s'ouvre sur **vos notes déjà prises**, toutes dépliées et rangées par vin ; bouton **« Nouvelle dégustation »** qui propose d'abord un **nouveau vin** (ajouté à la cave) ou un **vin en stock**, la fiche de saisie passe alors au-dessus des notes et se referme après enregistrement ; note **sur 20** au barème Bourse du Vin (Œil /3, Nez /7, Bouche /10, sliders + chips d'arômes), **schéma de profil gradué** (un seul curseur Onctuosité ↔ Fraîcheur pour les blancs, rosés et pétillants ; même curseur + branche Tanins pour les rouges), **photo de la bouteille** et **fiches rangées par vin** avec recherche (voir ci-dessous)
+- **🗺️ Plan de cave** : vue de dessus + vue de face par mur, murs ajoutés, îlots centraux, étagères à étages réglables ; cases cliquables (plusieurs à la fois) puis choix du vin dans un panneau flottant avec recherche ; un même vin peut occuper plusieurs cases ; aperçu de la cave cliquable et en lecture seule sur l'Accueil (voir ci-dessous)
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel, et champs facultatifs **lieu d'achat** / **date du dernier achat**
+- **📈 Courbe de garde éditable** : dans la feuille « Options du vin », la courbe de garde (jeunesse, maturation, apogée, déclin) est tracée à partir du millésime, du début d'apogée et de la fin de garde ; un repère « Aujourd'hui » situe le vin, et « ✏️ Ajuster l'estimation de garde » permet de modifier ces années directement (la courbe et le statut du vin se mettent à jour)
 - **🏷️ Étagères nommées et typées** : nom modifiable et **type de vins** facultatif (Rouges, Blancs, Rosés, Pétillants, Mixtes, Champagnes ou texte libre) affichés sur l'étagère dans les deux vues du plan, avec les couleurs réellement rangées (voir ci-dessous)
 - **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** en SVG fondée sur les vraies zones administratives (Simplemaps / Natural Earth) recentrée sur la région du vin, exploration libre par zone puis par pastille, et appellations personnalisées (voir ci-dessous)
 - **📱 Mobile** : navigation basse, vignettes de stock cliquables → feuille d'options du vin, filtres repliables, carte d'origine plein écran (voir ci-dessous)
@@ -83,6 +84,29 @@ La version mobile est assemblée dans `dist-mobile/` par `node wm-tools/build-mo
 - **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.9.0 — Cartes régionales réelles, courbe de garde éditable, aperçu de la cave en lecture seule
+
+### 🍇 Cartes viticoles : de vrais contours et de vraies zones
+- Les cartes de **44 sous-régions viticoles** (France, Italie, Espagne, Portugal, Allemagne) ne sont plus schématiques : chaque carte dessine le **contour réel de la région viticole** (Bordeaux, Bourgogne, Champagne, Vallée du Rhône, Alsace, Piémont, Toscane, Priorat, Rioja, Alentejo, Mosel…) et ses **zones réelles** : polygones pour les sous-régions (Saint-Émilion, Médoc, Barolo, Chianti Classico, Priorat…), marqueurs et libellés pour les terroirs plus restreints.
+- **Pour un vin** : la zone de son AOC (ou de son appellation régionale) est mise en couleur, avec son nom ; quand l'AOC couvre toute la région (Côtes du Rhône, Bourgogne régionale, Champagne, Alsace…), c'est le contour de la région qui s'allume.
+- Les **libellés sont placés automatiquement sans chevauchement** : sur les cartes denses, les noms secondaires s'effacent et réapparaissent au clic ou dans la liste de droite.
+- Les autres régions viticoles sans carte détaillée conservent la carte administrative du pays et la liste de leurs AOC. Le **fil d'Ariane** défile horizontalement sur mobile au lieu de déborder.
+
+### 📈 Courbe de garde éditable
+- La feuille **Options du vin** affiche la **courbe de garde** : jeunesse, maturation, apogée en dôme, puis déclin raide ; le repère « Aujourd'hui » et la phase en cours situent le vin d'un coup d'œil.
+- Le panneau **« ✏️ Ajuster l'estimation de garde »** permet de modifier le millésime, le début d'apogée et la fin de garde (avec contrôle des années) : la courbe, la fenêtre de garde et le statut du vin se mettent à jour partout.
+
+### 🏠 Accueil : aperçu de la cave en lecture seule
+- Dans la carte **« Votre cave en un coup d'œil »**, un clic sur une étagère du mini-plan affiche les **vins qui y sont rangés** sous la carte, sans quitter l'Accueil ni ouvrir le plan ; un clic sur un vin ouvre ses données.
+- Un bouton **« ⚙️ Configurer le plan de la cave »** mène directement au plan pour modifier les meubles.
+
+### 🎚️ Profil du vin : un seul curseur
+- Le profil de dégustation tient sur **un seul curseur** Onctuosité ↔ Fraîcheur (un vin ne peut pas être les deux à la fois) ; les rouges gardent la branche **Tanins**. L'axe est gradué et coloré (doré côté onctuosité, turquoise côté fraîcheur), utilisable à la souris, au doigt et au clavier ; les valeurs enregistrées et « Selon mes envies » restent compatibles.
+
+### ✅ Compatibilité
+- Aucun changement de format des données : les fichiers `wine_manager_data.json` existants s'ouvrent tels quels.
+- Les cartes régionales détaillées sont incluses dans l'exe et dans la version mobile (publiée automatiquement sur GitHub Pages).
 
 ## Nouveautés v0.8.0 — Cartes réelles Simplemaps, version mobile publiée, plan de cave plus direct
 
@@ -211,11 +235,18 @@ Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étag�
 - Les valeurs par défaut (1,5 / 3,5 / 5) donnent 10/20. Les étoiles correspondent à la note divisée par 4 (20/20 = 5 étoiles). Le détail Œil + Nez + Bouche s'affiche sous la note, dans les fiches et sur l'accueil ; les totaux gardent leur précision (ex. 15,75/20).
 - **Anciennes fiches** (Visuel / Nez / Bouche sur 10, note pondérée 20/35/45) : converties automatiquement au chargement (×0,3 pour l'Œil, ×0,7 pour le Nez, Bouche inchangée, arrondi au demi-point le plus proche). Exemple : 7/7/7 sur 10 → 2,0/5,0/7,0 = **14,0/20**. Un indicateur de barème est enregistré avec chaque fiche.
 
-### 📐 Schéma de profil gradué (Onctuosité, Fraîcheur, Tanins)
-- **Vins blancs, rosés et pétillants** : un **axe horizontal gradué** tous les 0,5, **Onctuosité à gauche**, **Fraîcheur à droite**. Le centre de l'axe vaut 0 ; la poignée dorée « O » s'écarte vers la gauche et la poignée turquoise « F » vers la droite (10 = extrémité).
-- **Vins rouges** : une **étoile en forme de Y** avec trois branches graduées partant du centre — **Fraîcheur** (vers le haut, turquoise), **Onctuosité** (en bas à gauche, dorée) et **Tanins** (en bas à droite, bordeaux). Chaque branche va de 0 (centre) à 10 (extrémité).
-- À la souris ou au doigt : glissez une poignée, ou touchez l'axe / une branche pour y amener la poignée (en mode rouge, la branche la plus proche du toucher est choisie ; sur le rail, la poignée la plus proche en valeur). Au clavier : flèches (pas de 0,5), Page haut / bas (±1), Début / Fin (0 ou 10) ; la poignée garde le focus.
+### 📐 Schéma de profil gradué (Onctuosité ↔ Fraîcheur, Tanins)
+- **Un seul curseur par axe** : un vin ne peut pas être à la fois onctueux et frais. L'axe horizontal gradué tous les 0,5 va de l'**Onctuosité maximale à gauche** (0) à la **Fraîcheur maximale à droite** (10) ; le centre (5) est l'équilibre. La poignée unique affiche « O » (dorée) à gauche, « = » au centre et « F » (turquoise) à droite ; l'axe est dégradé du doré au turquoise.
+- **Vins blancs, rosés et pétillants** : ce seul axe horizontal.
+- **Vins rouges** : le même axe horizontal pour l'équilibre, plus une **branche Tanins** qui descend du centre (0 sur le centre, 10 en bas, bordeaux) avec sa propre poignée « T ».
+- Les deux valeurs enregistrées restent **complémentaires** : `onctuosite = 10 − fraicheur` (le format des données, l'historique, le mobile et « Selon mes envies » ne changent pas). « Selon mes envies » compare désormais la fraîcheur cible (et les tanins pour un rouge).
+- À la souris ou au doigt : glissez la poignée, ou touchez l'axe / la branche pour y amener la poignée (en mode rouge, l'axe le plus proche du toucher est choisi). Au clavier : flèches (pas de 0,5 ; sur l'axe, → / ↑ = plus de fraîcheur, ← / ↓ = plus d'onctuosité ; sur les tanins, ↓ / → = plus de tanins), Page haut / bas (±1), Début / Fin (0 ou 10) ; la poignée garde le focus.
 - Les valeurs s'affichent en pastilles sous le schéma et sur chaque fiche ; les tanins ne sont enregistrés que pour les vins rouges.
+
+### 📈 Courbe de garde (feuille « Options du vin »)
+- Sous « Fenêtre idéale », chaque vin affiche sa **courbe de garde** : **jeunesse** (autour de 0,42) avec une **légère baisse**, **maturation** qui monte progressivement, **apogée arrondie** en léger dôme jusqu'à la fin de la fenêtre (`apogee_start` → `drink_until`, zone ombrée), puis **chute raide** jusqu'à l'axe après la fin de la fenêtre.
+- Un repère vertical « Aujourd'hui » et un point sur la courbe situent l'année en cours ; les phases (Jeunesse, Maturation, Apogée, Déclin) sont légendées sous l'axe.
+- La courbe est indicative et purement visuelle : aucune donnée n'est modifiée ni ajoutée au format enregistré.
 
 ### 🔄 Compatibilité
 - Les fiches créées avant ce changement restent lisibles : notes converties au barème sur 20, photo et profil conservés ; on peut toujours ajouter, changer ou retirer une photo après coup.
@@ -235,7 +266,7 @@ Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étag�
 - Les images sont redimensionnées dans le navigateur (1000 px maximum, JPEG) puis stockées comme fichiers dans le dossier `photos/`, à côté de `wine_manager_data.json` (rien n'est encodé dans le JSON). Supprimer une fiche ou retirer la photo efface le fichier.
 
 ### 🎚️ Profil du vin : schémas gradués
-- L'étape **« Profil du vin »** utilise désormais les schémas gradués décrits plus haut (rail horizontal ou étoile en Y) ; les valeurs enregistrées (0 à 10) et les pastilles sur les fiches ne changent pas.
+- L'étape **« Profil du vin »** utilise les schémas gradués décrits plus haut (curseur unique sur axe, plus la branche Tanins pour les rouges) ; les valeurs enregistrées (0 à 10) et les pastilles sur les fiches ne changent pas.
 
 ### 🔄 Compatibilité
 - Les anciennes fiches sans photo ni profil restent lisibles et s'affichent normalement (sans pastilles de profil) ; on peut leur ajouter une photo après coup.

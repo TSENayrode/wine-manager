@@ -162,7 +162,8 @@
 
   // ---------- Carte d'origine (modale #originModal) ----------
   // Monde : vrais tracés des pays (simplemaps). Pays : découpage administratif réel (admin-1)
-  // en fond, régions viticoles en pastilles. Niveau région : sous-régions schématiques ou liste d'AOC.
+  // en fond, régions viticoles en pastilles. Niveau région : zones viticoles réelles (contours et
+  // polygones, ou marqueurs et libellés) ou liste d'AOC quand la région n'a pas de carte.
   // Mode « vin » (ouvert depuis le stock) : seule la zone du vin est mise en avant ;
   // l'exploration libre de toutes les zones reste accessible par un bouton dédié.
   const MAP_STATE = { open: false, level: "world", zoom: "world", countryId: "", regionId: "", adminId: "", aoc: "", zone: "", wineName: "", wine: null, wineAoc: "", wineRegionId: "", wineMode: false, explore: false, onPick: null };
@@ -173,23 +174,6 @@
   const EUROPE_IDS = ["france","italie","espagne","portugal","allemagne","autriche","suisse","belgique","luxembourg","royaume-uni","grece","hongrie","roumanie","bulgarie","croatie","slovenie","slovaquie","tchequie","moldavie","serbie","macedoine","ukraine","montenegro","chypre"];
   const EUROPE_NEAR = ["liban","israel","turquie","maroc","tunisie","georgie"];
   const SEP = '<span class="geo-sep">›</span>';
-  function blobPath(cx, cy, rx, ry, seed){
-    const n = 10, pts = [];
-    for (let i = 0; i < n; i++){
-      const a = i / n * Math.PI * 2;
-      const wob = 1 + 0.13 * Math.sin(a * 3 + seed * 1.7) + 0.07 * Math.sin(a * 5 + seed * 2.9);
-      pts.push([cx + Math.cos(a) * rx * wob, cy + Math.sin(a) * ry * wob]);
-    }
-    let d = "";
-    for (let i = 0; i < n; i++){
-      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
-      const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
-      const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
-      d += (i === 0 ? "M" + f1(p1[0]) + " " + f1(p1[1]) : "") + "C" + [c1x, c1y, c2x, c2y, p2[0], p2[1]].map(f1).join(" ") + " ";
-    }
-    return d + "Z";
-  }
-  function hash(s){ let h = 0; for (let i = 0; i < s.length; i++){ h = (h * 31 + s.charCodeAt(i)) | 0; } return Math.abs(h % 97) / 100; }
 
   // ---------- Découpage admin-1 (zones des pays) ----------
   function adminOf(countryId){ return ADMIN[countryId] || null; }
@@ -219,13 +203,18 @@
   // première sous-région qui correspond à l'AOC (comme à l'affichage : une AOC n'appartient qu'à une zone)
   function activeZone(sub, aocNorm){
     if (!sub || !sub.zones || !aocNorm) return null;
-    for (let i = 0; i < sub.zones.length; i++){ if (typeof sub.zones[i].x === "number" && zoneMatch(sub.zones[i], aocNorm)) return sub.zones[i]; }
+    for (let i = 0; i < sub.zones.length; i++){ if (zoneMatch(sub.zones[i], aocNorm)) return sub.zones[i]; }
     return null;
   }
   function wineLevel(){
     if (!MAP_STATE.countryId) return "world";
-    // région sans zone cartographiée (ajout perso, donnée manquante) : on ouvre directement le niveau région
-    if (MAP_STATE.regionId && !hasRegion(MAP_STATE.countryId, MAP_STATE.regionId)) return "region";
+    if (MAP_STATE.regionId){
+      const sub = subFor(MAP_STATE.countryId, MAP_STATE.regionId);
+      // région cartographiée par ses propres zones (contours réels) : on ouvre directement le niveau région
+      if (sub && sub.vb) return "region";
+      // région sans zone cartographiée (ajout perso, donnée manquante) : on ouvre directement le niveau région
+      if (!hasRegion(MAP_STATE.countryId, MAP_STATE.regionId)) return "region";
+    }
     return "country";
   }
 
@@ -412,6 +401,84 @@
     });
   }
 
+  // Place les libellés des zones viticoles (polygones et marqueurs) sans chevauchement.
+  // Renvoie un tableau parallèle à zones : { z, anchor, x, y, sel } pour chaque zone libellée, sinon null.
+  // En mode focus, seul le libellé de la zone active est placé (jamais celui du catch-all « whole »).
+  // Hors focus : la zone active ou sélectionnée d'abord (toujours libellée), puis les polygones dans
+  // l'ordre du tableau, puis les marqueurs ; un libellé sans place libre est omis (infobulle + liste à droite).
+  function placeZoneLabels(zones, act, focus, W, H){
+    const f = 9, lh = f * 1.2, pad = 1.5;
+    const placed = [], out = zones.map(function(){ return null; });
+    const overlap = function(a, b){ return !(a.x1 >= b.x2 || a.x2 <= b.x1 || a.y1 >= b.y2 || a.y2 <= b.y1); };
+    const isDot = function(z){ return !z.d && !z.whole; };
+    const dotR = function(z){ return typeof z.r === "number" && z.r > 0 ? z.r : 4; };
+    const rectOf = function(anchor, x, y, tw){
+      const x1 = anchor === "start" ? x : anchor === "end" ? x - tw : x - tw / 2;
+      return { x1: x1 - pad, x2: x1 + tw + pad, y1: y - lh * 0.8 - pad, y2: y + lh * 0.2 + pad };
+    };
+    // Candidats testés dans l'ordre : centré sur l'ancre, au-dessus, en dessous, à droite, à gauche,
+    // puis les mêmes variantes décalées vers le haut / le bas. Pour un marqueur : sous le point,
+    // au-dessus du point, à droite, à gauche, puis les variantes décalées.
+    const candsOf = function(z){
+      const x = z.lx, y = z.ly, d = f * 0.5;
+      if (isDot(z)){
+        const r = dotR(z), bas = y + r + f * 0.9, haut = y - r - f * 0.35, mid = y + f * 0.35;
+        return [
+          ["middle", x, bas], ["middle", x, haut],
+          ["start", x + r + d, mid], ["end", x - r - d, mid],
+          ["start", x + r + d, bas], ["end", x - r - d, bas],
+          ["start", x + r + d, haut], ["end", x - r - d, haut]
+        ];
+      }
+      return [
+        ["middle", x, y + f * 0.35], ["middle", x, y - f * 0.75], ["middle", x, y + f * 1.35],
+        ["start", x + d, y + f * 0.35], ["end", x - d, y + f * 0.35],
+        ["start", x + d, y - f * 0.75], ["end", x - d, y - f * 0.75],
+        ["start", x + d, y + f * 1.35], ["end", x - d, y + f * 1.35]
+      ];
+    };
+    const place = function(z, i, prio){
+      const lab = String(z.name || "").trim();
+      if (!lab || z.whole || typeof z.lx !== "number" || typeof z.ly !== "number" || out[i]) return;
+      const tw = Math.max(f, lab.length * f * 0.56);
+      const cands = candsOf(z);
+      let best = null, bestRc = null, bestScore = Infinity;
+      for (let c = 0; c < cands.length; c++){
+        const cand = cands[c], rc = rectOf(cand[0], cand[1], cand[2], tw);
+        let score = c * 0.4;
+        // le point du marqueur libellé ne compte pas comme chevauchement (les autres points, si)
+        for (let k = 0; k < placed.length; k++){ if (placed[k].own !== z && overlap(rc, placed[k])) score += 10; }
+        if (rc.x1 < 2 || rc.x2 > W - 2 || rc.y1 < 2 || rc.y2 > H - 2) score += 10;
+        if (score < bestScore){ bestScore = score; best = cand; bestRc = rc; }
+        if (score === c * 0.4) break; // ni chevauchement ni débordement : les candidats suivants feraient moins bien
+      }
+      if (!best) return;
+      if (!prio && bestScore >= 10) return; // aucune place libre : le libellé est omis
+      placed.push(bestRc);
+      out[i] = { z: z, anchor: best[0], x: best[1], y: best[2], sel: MAP_STATE.zone === z.id };
+    };
+    // Les points des marqueurs sont réservés d'abord : aucun libellé ne doit venir les recouvrir
+    zones.forEach(function(z){
+      if (!isDot(z) || typeof z.lx !== "number" || typeof z.ly !== "number") return;
+      const r = dotR(z);
+      placed.push({ x1: z.lx - r, x2: z.lx + r, y1: z.ly - r, y2: z.ly + r, own: z });
+    });
+    // Mode focus : uniquement la zone active (le catch-all n'a pas de libellé : tout le contour est mis en avant)
+    if (focus){
+      const ai = act ? zones.indexOf(act) : -1;
+      if (ai >= 0) place(zones[ai], ai, true);
+      return out;
+    }
+    const done = {};
+    // Priorité 1 : zone active ou sélectionnée, toujours libellée (meilleur candidat même en cas de chevauchement)
+    zones.forEach(function(z, i){ if (z.whole || done[i]) return; if ((act && act.id === z.id) || MAP_STATE.zone === z.id){ done[i] = 1; place(z, i, true); } });
+    // Priorité 2 : zones polygonales, dans l'ordre du tableau (déjà triées par aire décroissante)
+    zones.forEach(function(z, i){ if (!z.d || done[i]) return; done[i] = 1; place(z, i, false); });
+    // Priorité 3 : marqueurs
+    zones.forEach(function(z, i){ if (!isDot(z) || done[i]) return; done[i] = 1; place(z, i, false); });
+    return out;
+  }
+
   // Pastille d'une région viticole (point cliquable + libellé) dans le viewBox admin du pays
   function markerSvg(rid, x, y, fs, cls, label, place){
     const r = Math.max(3, fs * 0.34), hit = Math.max(r * 2.2, fs * 1.05);
@@ -496,41 +563,50 @@
     }
     return s;
   }
-  // Niveau région : sous-régions (formes schématiques) ou appellation du vin
+  // Niveau région : zones viticoles réelles (contours et polygones, ou marqueurs) ou appellation du vin
   function renderMapRegion(){
     const co = curCountry(), rg = curRegion(); if (!co || !rg) return "";
     const sub = subFor(co.id, rg.id);
     const focus = isWineFocus();
     const aocNorm = norm(MAP_STATE.aoc);
     if (sub && sub.vb){
-      const zn = sub.zones, act = activeZone(sub, aocNorm);
-      const vb = sub.vb.split(" ");
-      let s = '<svg class="geo-svg geo-region-svg' + (focus ? " focus" : "") + '" viewBox="' + sub.vb + '" role="img" aria-label="Sous-régions — ' + esc(rg.name) + '">';
-      s += '<rect class="geo-region-bg" x="4" y="4" width="' + (parseInt(vb[2], 10) - 8) + '" height="' + (parseInt(vb[3], 10) - 8) + '" rx="18"/>';
-      zn.forEach(function(z){
-        if (typeof z.x !== "number") return;
+      const zn = sub.zones || [], act = activeZone(sub, aocNorm);
+      const vb = String(sub.vb).trim().split(/[ ,]+/);
+      const W = parseFloat(vb[2]) || 340, H = parseFloat(vb[3]) || 290;
+      let s = '<svg class="geo-svg geo-region-svg' + (focus ? " focus" : "") + '" viewBox="' + esc(sub.vb) + '" role="img" aria-label="Carte des zones viticoles — ' + esc(rg.name) + '">';
+      s += '<rect class="geo-region-bg" x="4" y="4" width="' + f1(W - 8) + '" height="' + f1(H - 8) + '" rx="18"/>';
+      // Contour réel de la région : mis en avant quand la zone active est le catch-all « toute la région »
+      s += '<path class="geo-region-outline' + (act && act.whole ? " on" : "") + '" fill-rule="nonzero" d="' + (sub.outline || "") + '"/>';
+      // État d'une zone (polygone ou marqueur) : mêmes classes qu'avant ; en mode focus, seule la zone
+      // active reste cliquable et focusable, les autres sont éteintes et sans data-geo-zone
+      const stateOf = function(z){
         const isAct = !!(act && act.id === z.id), sel = MAP_STATE.zone === z.id;
-        let cls = "geo-zone", attrs = "";
-        if (focus){
-          if (isAct){ cls += " on" + (sel ? " sel" : ""); attrs = ' data-geo-zone="' + z.id + '" tabindex="0" role="button" aria-label="' + esc(z.name) + '"'; }
-          else cls += " off";
-        } else {
-          cls += (sel ? " sel" : "") + (isAct ? " on" : "");
-          attrs = ' data-geo-zone="' + z.id + '" tabindex="0" role="button" aria-label="' + esc(z.name) + '"';
-        }
-        s += '<path class="' + cls + '" d="' + blobPath(z.x, z.y, z.rx, z.ry, hash(z.id)) + '"' + attrs + '><title>' + esc(z.name) + '</title></path>';
+        let cls = "";
+        if (focus) cls = isAct ? " on" + (sel ? " sel" : "") : " off";
+        else cls = (sel ? " sel" : "") + (isAct ? " on" : "");
+        const attrs = (!focus || isAct) ? ' data-geo-zone="' + esc(z.id) + '" tabindex="0" role="button" aria-label="' + esc(z.name) + '"' : "";
+        return { cls: cls, attrs: attrs };
+      };
+      // 1) Zones polygonales (contours réels, déjà triées par aire décroissante)
+      zn.forEach(function(z){
+        if (!z.d) return;
+        const st = stateOf(z);
+        s += '<path class="geo-zone geo-zone-poly' + st.cls + '" fill-rule="nonzero" d="' + z.d + '"' + st.attrs + '><title>' + esc(z.name) + '</title></path>';
       });
+      // 2) Marqueurs (pas de polygone disponible) par-dessus les polygones ; le cercle « hit » agrandit la zone cliquable
       zn.forEach(function(z){
-        if (typeof z.x !== "number") return;
-        const isAct = !!(act && act.id === z.id), sel = MAP_STATE.zone === z.id;
-        if (focus && !isAct) return;
-        const parts = String(z.name).split(" — ");
-        if (parts.length > 1){
-          s += '<text class="geo-zone-lbl' + (sel ? " sel" : "") + '" x="' + z.x + '" y="' + (z.y - 3) + '">' + esc(parts[0]) + '</text>';
-          s += '<text class="geo-zone-lbl geo-zone-lbl-sub' + (sel ? " sel" : "") + '" x="' + z.x + '" y="' + (z.y + 9) + '">' + esc(parts.slice(1).join(" — ")) + '</text>';
-        } else {
-          s += '<text class="geo-zone-lbl' + (sel ? " sel" : "") + '" x="' + z.x + '" y="' + (z.y + 1) + '">' + esc(z.name) + '</text>';
-        }
+        if (z.d || z.whole || typeof z.lx !== "number" || typeof z.ly !== "number") return;
+        const st = stateOf(z), x = f1(z.lx), y = f1(z.ly), r = (typeof z.r === "number" && z.r > 0) ? z.r : 4;
+        s += '<g class="geo-zone geo-zone-dot' + st.cls + '"' + st.attrs + '>'
+          + '<circle class="geo-zone-hit" cx="' + x + '" cy="' + y + '" r="' + f1(r + 7) + '"/>'
+          + '<circle class="geo-zone-dotc" cx="' + x + '" cy="' + y + '" r="' + f1(r) + '"/>'
+          + '<title>' + esc(z.name) + '</title></g>';
+      });
+      // 3) Libellés placés en JS sans chevauchement (la zone catch-all « whole » n'est jamais dessinée ni libellée)
+      placeZoneLabels(zn, act, focus, W, H).forEach(function(p){
+        if (!p) return;
+        const z = p.z, isAct = !!(act && act.id === z.id), dot = !z.d && !z.whole;
+        s += '<text class="geo-zone-lbl' + (p.sel ? " sel" : "") + (isAct ? " on" : "") + (dot ? " dot" : "") + '" text-anchor="' + p.anchor + '" x="' + f1(p.x) + '" y="' + f1(p.y) + '" style="font-size:' + (isAct || p.sel ? 10 : 9) + 'px">' + esc(z.name) + '</text>';
       });
       s += '</svg>';
       if (focus && !act && MAP_STATE.aoc) s += '<p class="geo-map-note">🍷 « ' + esc(MAP_STATE.aoc) + ' » ne correspond à aucune sous-région répertoriée.</p>';
@@ -657,7 +733,7 @@
           h += '</div>';
         }
         const z = filt || (focus ? act : null);
-        if (z) h += '<p class="geo-zone-desc">📍 <b>' + esc(z.name) + '</b> — ' + esc(z.desc || "") + '</p>';
+        if (z) h += '<p class="geo-zone-desc">📍 <b>' + esc(z.name) + '</b>' + (z.desc ? ' — ' + esc(z.desc) : '') + '</p>';
         if (!focus && MAP_STATE.zone && sub) h += '<p class="hint">Filtre « ' + esc(MAP_STATE.zone) + ' ». <button type="button" class="geo-link" data-geo-zone="">Tout afficher</button></p>';
       }
       let aocs = rg.aocs.slice();

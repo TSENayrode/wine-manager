@@ -411,7 +411,9 @@ input,select,textarea{font:inherit}
 .profile-y{max-width:460px;margin:0 auto}
 .profile-svg text{font-family:inherit;user-select:none;-webkit-user-select:none;pointer-events:none}
 .pb-axis{stroke:#c9b48f;stroke-width:2.6;stroke-linecap:round}
+.pb-axis-mix{stroke-width:2.8;stroke-linecap:round}
 .profile-y .pb-axis{stroke-width:3}
+.profile-y .pb-axis-mix{stroke-width:3.2}
 .pb-branch.o .pb-axis{stroke:#d8ab55}
 .pb-branch.f .pb-axis{stroke:#3f9f99}
 .pb-branch.t .pb-axis{stroke:#a63e56}
@@ -434,6 +436,7 @@ input,select,textarea{font:inherit}
 .pb-handle.o{color:var(--o)}
 .pb-handle.f{color:var(--f)}
 .pb-handle.t{color:var(--t)}
+.pb-handle.e{color:#8a7a62}
 .pb-stem{stroke:currentColor;stroke-width:3;stroke-linecap:round}
 .pb-knob{fill:#fff;stroke:currentColor;stroke-width:3.5;filter:drop-shadow(0 1.5px 2px rgba(0,0,0,.28));transition:stroke-width .1s}
 .pb-letter{font-size:14px;font-weight:900;fill:currentColor}
@@ -1336,13 +1339,14 @@ button.hero-chip-alert:hover{background:#fff}
 .origin-wine{font-size:13.5px;color:var(--muted);margin-top:2px;min-height:18px}
 .origin-close{flex:0 0 auto;width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:16px}
 .origin-close:hover{border-color:var(--brand);color:var(--brand)}
-.origin-crumbs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0}
-.geo-crumb{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:700}
+.origin-crumbs{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;min-width:0;max-width:100%;margin:10px 0;padding-bottom:2px}
+.origin-crumbs::-webkit-scrollbar{display:none}
+.geo-crumb{flex:0 0 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:700}
 .geo-crumb:hover{border-color:var(--gold)}
-.geo-crumb.on{background:var(--brand);border-color:var(--brand);color:#fff}
-.geo-crumb-anchor{background:var(--note-bg);border-color:var(--gold);color:var(--note-ink);max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.geo-sep{color:var(--muted)}
-.geo-crumb-cur{font-size:12.5px;font-weight:700;color:var(--brand)}
+.geo-crumb.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink,#fff)}
+.geo-crumb-anchor{background:var(--note-bg);border-color:var(--gold);color:var(--note-ink);max-width:46vw}
+.geo-sep{flex:0 0 auto;color:var(--muted)}
+.geo-crumb-cur{flex:0 0 auto;font-size:12.5px;font-weight:700;color:var(--brand);white-space:nowrap}
 .origin-body{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:16px;min-height:0;flex:1;overflow:hidden}
 .origin-map{min-width:0;min-height:240px;background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:10px;display:flex;flex-direction:column;justify-content:center;gap:8px;overflow:auto}
 .origin-side{min-width:0;min-height:0;overflow:auto;max-height:100%;padding-right:4px}
@@ -1414,18 +1418,34 @@ button.hero-chip-alert:hover{background:#fff}
 .geo-more>summary:hover{color:var(--brand2,var(--brand))}
 .geo-aoc-focus .geo-aoc-row{border-color:var(--gold);background:var(--panel)}
 
-/* Niveau région : sous-régions schématiques */
+/* Niveau région : zones viticoles réelles (contours et polygones) ou marqueurs */
 .geo-region-svg .geo-region-bg{fill:var(--panel);stroke:var(--line);stroke-dasharray:2 3}
-.geo-zone{fill:var(--line);stroke:var(--card2);stroke-width:1.4;cursor:pointer;transition:fill .15s}
-.geo-zone:hover{stroke:var(--gold);stroke-width:2.4}
-.geo-zone.on{fill:var(--brand)}
-.geo-zone.sel{stroke:var(--gold);stroke-width:2.6;stroke-dasharray:6 3}
-.geo-zone.off{pointer-events:none;opacity:.35}
-.geo-zone:focus-visible{outline:none;stroke:var(--gold);stroke-width:2.6}
-.geo-zone-lbl{font-size:10.5px;font-weight:700;fill:var(--ink);text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:var(--panel2);stroke-width:3px;stroke-linejoin:round}
+.geo-region-outline{fill:var(--panel);stroke:var(--muted);stroke-width:1.1;stroke-linejoin:round;pointer-events:none}
+.geo-region-outline.on{fill:var(--brand);fill-opacity:.8;stroke:var(--brand)}
+.geo-zone-poly{fill:var(--line);stroke:var(--card2);stroke-width:1.1;stroke-linejoin:round;cursor:pointer;transition:fill .15s,fill-opacity .15s,opacity .15s}
+.geo-zone-poly:hover{fill:var(--gold);fill-opacity:.55;stroke:var(--gold)}
+.geo-zone.on{fill:var(--brand);fill-opacity:.82}
+.geo-zone.on:hover{fill-opacity:.92}
+.geo-zone.sel{stroke:var(--gold);stroke-width:2.2}
+.geo-zone.off{pointer-events:none;opacity:.28}
+.geo-zone:focus-visible{outline:none;stroke:var(--gold);stroke-width:2.2}
+/* Marqueurs : point cliquable + cercle « hit » transparent plus large */
+.geo-zone-dot{cursor:pointer;transition:opacity .15s}
+.geo-zone-hit{fill:transparent;stroke:none}
+.geo-zone-dotc{fill:var(--brand);stroke:var(--card2);stroke-width:1.4;transition:fill .15s,stroke .15s,opacity .15s}
+.geo-zone-dot:hover .geo-zone-dotc{fill:var(--gold)}
+.geo-zone-dot.on .geo-zone-dotc{fill:var(--brand);stroke:var(--gold);stroke-width:1.8}
+.geo-zone-dot.sel .geo-zone-dotc{stroke:var(--gold);stroke-width:2.2}
+.geo-zone-dot.off{opacity:1;cursor:default;pointer-events:none}
+.geo-zone-dot.off .geo-zone-dotc{opacity:.35}
+.geo-zone-dot:focus-visible{outline:none}
+.geo-zone-dot:focus-visible .geo-zone-dotc{stroke:var(--gold);stroke-width:2.2}
+/* Libellés : halo fait par paint-order ; position calculée dans geo.js */
+.geo-zone-lbl{font-size:9px;font-weight:700;fill:var(--ink);pointer-events:none;paint-order:stroke;stroke:var(--panel);stroke-width:2.4px;stroke-linejoin:round}
+.geo-zone-lbl.dot{font-weight:800}
 .geo-zone-lbl.sel{fill:var(--brand)}
-.geo-zone-lbl-sub{font-size:7.6px;font-weight:600;fill:var(--ink2);stroke-width:2.6px}
-.geo-region-svg.focus .geo-zone-lbl{font-size:12px}
+.geo-zone-lbl.on{fill:var(--brand-ink,#fff);stroke:rgba(0,0,0,.35)}
+.geo-region-svg.focus .geo-zone-lbl{font-size:10px}
 
 /* Listes d’AOC, de régions et de pays */
 .geo-cloud{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
@@ -1468,8 +1488,7 @@ button.hero-chip-alert:hover{background:#fff}
   .origin-head h3{font-size:19px}
   .origin-crumbs{margin:8px 0;gap:5px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
   .origin-crumbs::-webkit-scrollbar{display:none}
-  .geo-crumb{white-space:nowrap;flex:0 0 auto}
-  .origin-map{min-height:0;padding:6px;border-radius:14px;margin-bottom:10px}
+    .origin-map{min-height:0;padding:6px;border-radius:14px;margin-bottom:10px}
   .geo-svg{max-height:38vh}
   .origin-side h4{font-size:16px}
   .geo-pick-row,.geo-aoc-row{padding:11px 12px;min-height:44px}
@@ -1566,6 +1585,44 @@ button.hero-chip-alert:hover{background:#fff}
 .ws-meta span{display:block;font-size:10.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
 .ws-meta b{display:block;font-size:14px;margin-top:1px;overflow-wrap:anywhere}
 .ws-meta small{font-weight:600;color:var(--muted)}
+/* Courbe de garde (feuille Options du vin) */
+.garde-card{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 10px 6px}
+.garde-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:0 4px 2px}
+.garde-title{font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
+.garde-sub{font-size:12.5px;font-weight:800;color:var(--ink)}
+.garde-curve{display:block;width:100%;height:auto;overflow:visible;font-family:inherit}
+.garde-curve text{font-family:inherit;pointer-events:none}
+.gc-window{fill:rgba(176,141,69,.16);stroke:rgba(176,141,69,.42);stroke-width:1;stroke-dasharray:3 3}
+.gc-axis{stroke:#c9b48f;stroke-width:2;stroke-linecap:round}
+.gc-area{fill:url(#gcFill)}
+.gc-line{fill:none;stroke:#7a1830;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
+.gc-today{stroke:#1f8f8a;stroke-width:1.6;stroke-dasharray:4 3;stroke-linecap:round}
+.gc-today-label{font-size:10.5px;font-weight:800;fill:#136b66}
+.gc-dot{fill:#fff;stroke:#1f8f8a;stroke-width:3}
+.gc-phase{font-size:10px;font-weight:800;fill:#8a7a62;letter-spacing:.2px}
+.gc-tick{stroke:#c9b48f;stroke-width:1.4;stroke-linecap:round}
+.gc-year{font-size:9.5px;font-weight:800;fill:#8a7a62}
+.garde-now{display:flex;align-items:flex-start;gap:8px;margin:6px 4px 0;padding:8px 10px;border-radius:11px;background:var(--panel2,#f8f3ea);border:1px solid var(--line);font-size:12px;line-height:1.35}
+.garde-now-ico{font-size:15px;line-height:1.1}
+.garde-now-txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+.garde-now-txt b{font-size:12.5px;font-weight:800;color:var(--ink)}
+.garde-now-txt span{color:var(--ink2)}
+.gc-now-ok{border-color:rgba(63,159,153,.45);background:rgba(63,159,153,.08)}
+.gc-now-ok .garde-now-txt b{color:#1f6f6a}
+.gc-now-late{border-color:rgba(178,52,62,.4);background:rgba(178,52,62,.07)}
+.gc-now-late .garde-now-txt b{color:#9c2a35}
+.garde-edit{margin:8px 4px 2px;font-size:12px}
+.garde-edit summary{cursor:pointer;font-weight:800;color:var(--ink2);padding:4px 0;list-style:none;user-select:none}
+.garde-edit summary::-webkit-details-marker{display:none}
+.garde-edit summary::before{content:"▸";display:inline-block;width:13px;transition:transform .15s ease}
+.garde-edit[open] summary::before{content:"▾"}
+.garde-edit summary:hover,.garde-edit summary:focus-visible{color:var(--ink)}
+.garde-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:4px}
+.garde-form label{display:flex;flex-direction:column;gap:2px;font-size:10.5px;font-weight:800;letter-spacing:.2px;text-transform:uppercase;color:var(--muted)}
+.garde-form input{width:100%;box-sizing:border-box;padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);font:inherit;font-size:14px;font-weight:700;text-align:center}
+.garde-form input:focus{outline:2px solid var(--accent2,#b08d45);outline-offset:1px}
+.garde-form .garde-save{grid-column:1 / -1}
+.garde-edit-hint{margin:6px 0 0;font-size:11px}
 .ws-notes{margin-top:8px;font-size:13px;line-height:1.4;color:var(--ink2);font-style:italic;background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:7px 10px}
 .ws-qty{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
 .ws-qty .qty-btn{width:46px;height:46px;font-size:22px;flex:0 0 auto}
@@ -1674,6 +1731,34 @@ button.hero-chip-alert:hover{background:#fff}
 .mc-empty b{font-size:14px;color:var(--ink)}
 .mc-empty .hint{display:block;text-align:center;margin:0}
 .mc-empty-cta{margin-top:6px;display:inline-block;padding:6px 12px;border-radius:999px;background:linear-gradient(135deg,#5c1226,#781c34);color:#fff;font-weight:800;font-size:12px}
+
+/* Aperçu de la cave (accueil) : lecture seule — étagère sélectionnée, vins affichés, configuration séparée */
+.mini-cave{cursor:default}
+.mc-empty-cta{cursor:pointer}
+.mini-cave .mc-shelf.on{background:#b3751f;box-shadow:0 0 0 3px rgba(176,141,69,.55),0 2px 8px rgba(0,0,0,.3);z-index:4}
+.mini-cave .mc-shelf.on.horizontal{transform:scaleY(1.45)}
+.mini-cave .mc-shelf.on.vertical{transform:scaleX(1.45)}
+.mc-info{margin:10px auto 0;max-width:420px;text-align:left;background:var(--panel2,#f8f3ea);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.mc-info[hidden]{display:none}
+.mc-info-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.mc-info-head b{font-size:13.5px;color:var(--ink)}
+.mc-info-count{font-size:11.5px;font-weight:800;color:var(--muted);white-space:nowrap}
+.mc-info-meta{font-size:11.5px;color:var(--ink2);margin:1px 0 6px}
+.mc-info-empty{margin:4px 0}
+.mc-info-list{display:flex;flex-direction:column;gap:5px}
+.mc-info-wine{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:7px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;cursor:pointer}
+.mc-info-wine:hover,.mc-info-wine:focus-visible{border-color:var(--accent2,#b08d45);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.mc-info-dot{flex:0 0 auto;width:10px;height:10px;border-radius:50%;border:1px solid rgba(0,0,0,.2)}
+.mc-info-name{display:flex;flex-direction:column;min-width:0;flex:1 1 auto;font-size:13px;line-height:1.25}
+.mc-info-name b{font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-info-name small{font-weight:700;color:var(--muted);font-size:11.5px}
+.mc-info-status{font-style:normal;font-weight:700;font-size:11px;color:var(--ink2)}
+.mc-info-status.ok{color:#1f6f6a}
+.mc-info-status.late{color:#9c2a35}
+.mc-info-qty{flex:0 0 auto;font-size:11.5px;font-weight:800;color:var(--muted)}
+.mc-info-arrow{flex:0 0 auto;color:var(--muted);font-size:18px;line-height:1}
+.mc-info-hint{margin:7px 0 0;text-align:left}
+.mc-actions{display:flex;justify-content:center;margin-top:10px}
 
 /* ---------- Plan : en-tête, barre d'outils et onglets de mur ---------- */
 .plan-topline.plan-topline-solo{grid-template-columns:minmax(0,420px);max-width:420px}

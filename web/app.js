@@ -20,6 +20,7 @@ let stockUnratedOnly = false;        // filtre « Reste à noter » (vins en sto
 let stockUrgentOnly = false;         // filtre « À boire vite » (depuis la tuile de l'accueil)
 let locateWineId = null;             // vin à retrouver dans le plan
 let locateShelfId = null;            // étagère où il est rangé (pour le surlignage)
+let homeShelfId = null;              // étagère sélectionnée dans l’aperçu de la cave (accueil), pour afficher ses vins
 let wishStep = 0;                    // étape du questionnaire « Selon mes envies »
 let wishAnswers = { color: "Tous", aromas: [], style: "Peu importe", pairing: "" };
 let wishResults = null;              // résultat calculé (liste triée + critères)
@@ -327,7 +328,7 @@ function renderHome(){
   const placedCount = (state.plan ? (state.plan.shelves || []) : []).reduce((a, sh) => a + (sh.slot_wine_ids || []).filter(id => wines.some(w => w.id === id)).length, 0);
   const hint = $("#ovPlanHint");
   if (hint) hint.innerHTML = wines.length
-    ? (placedCount ? '📍 <b>' + plural(placedCount, "bouteille") + ' rangée' + (placedCount > 1 ? 's' : '') + '</b> dans le plan sur ' + inStock.length + ' en stock — cliquez une étagère pour l’ouvrir dans le plan, ou une pastille pour voir la fiche du vin.' : 'Aucun vin rangé dans le plan pour l’instant — cliquez sur le mini-plan pour dessiner votre cave.')
+    ? (placedCount ? '📍 <b>' + plural(placedCount, "bouteille") + ' rangée' + (placedCount > 1 ? 's' : '') + '</b> dans le plan sur ' + inStock.length + ' en stock — cliquez une étagère pour afficher ses vins, une pastille pour voir les données du vin.' : 'Aucun vin rangé dans le plan pour l’instant — utilisez « Configurer le plan » pour dessiner votre cave.')
     : 'Ajoutez un vin pour voir votre cave ici.';
 
   // --- Prêts à boire / Reste à noter ---
@@ -501,6 +502,148 @@ function closeWineSheet(){
   sh.hidden = true; wineSheetId = null;
   syncBodyScroll();
 }
+// ---- Courbe de garde : jeunesse → légère baisse → maturation → apogée arrondie → déclin raide après la fenêtre ----
+function gardeCurveModel(w){
+  let v = Number(w.vintage), a = Number(w.apogee_start), d = Number(w.drink_until);
+  if (!isFinite(a) || a <= 0) a = (isFinite(v) && v > 0 ? v : Number(state.year) || 2026) + 2;
+  if (!isFinite(v) || v <= 0 || v > a) v = a - 2;
+  if (!isFinite(d) || d < a) d = a + 4;
+  const end = d + Math.max(2, Math.round((d - a) * 0.45));
+  return { v: v, a: a, d: d, end: end };
+}
+function gardeSmooth(t){ t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); }
+// Qualité relative du vin (0..1) pour une année : 0,42 au millésime, creux à 0,30, montée vers 1 à l'apogée,
+// plateau en léger dôme jusqu'à drink_until, puis chute raide jusqu'à ~0,05 (axe).
+function gardeQ(m, yr){
+  if (yr <= m.a){
+    const t = (yr - m.v) / Math.max(1, m.a - m.v);
+    if (t <= 0.3) return 0.42 - 0.12 * gardeSmooth(t / 0.3);
+    return 0.30 + 0.70 * gardeSmooth((t - 0.3) / 0.7);
+  }
+  if (yr <= m.d){
+    const s = (yr - m.a) / Math.max(1, m.d - m.a);
+    return 1 - 0.07 * s * s;
+  }
+  const u = Math.min(1, (yr - m.d) / Math.max(1, m.end - m.d));
+  return 0.93 - 0.88 * Math.pow(u, 0.55);
+}
+// Situation du vin sur la courbe pour l'année en cours : millésime, âge, phase et temps restant
+function gardeNowInfo(w){
+  const m = gardeCurveModel(w);
+  const yr = Number(state.year) || m.a;
+  const age = yr - m.v;
+  let phase, detail, cls;
+  if (yr < m.v){
+    phase = "Millésime à venir";
+    detail = "le millésime " + m.v + " n’est pas encore arrivé";
+    cls = "wait";
+  } else if (yr < m.a){
+    const rise = m.v + (m.a - m.v) * 0.62;
+    if (yr < rise) detail = "le vin se referme un peu — apogée prévue à partir de " + m.a;
+    else detail = "le vin s’ouvre — apogée prévue à partir de " + m.a;
+    phase = yr < rise ? "Jeunesse" : "Maturation";
+    cls = "wait";
+  } else if (yr <= m.d){
+    const left = m.d - yr;
+    phase = "Apogée";
+    if (left <= 0) detail = "dernière année de la fenêtre idéale — à boire sans attendre";
+    else if (left === 1) detail = "encore 1 an dans la fenêtre idéale (jusqu’en " + m.d + ")";
+    else detail = "encore " + left + " ans dans la fenêtre idéale (jusqu’en " + m.d + ")";
+    cls = left <= 1 ? "late" : "ok";
+  } else {
+    phase = "Déclin";
+    detail = "la fenêtre idéale est passée depuis " + plural(yr - m.d, "an", "ans") + " — à boire en priorité";
+    cls = "late";
+  }
+  return {
+    m: m, yr: yr, age: age, phase: phase, detail: detail, cls: cls,
+    ageTxt: yr < m.v ? "Millésime " + m.v : "Millésime " + m.v + " · " + plural(age, "an", "ans") + " en " + yr
+  };
+}
+function gardeCurveSVG(w){
+  const m = gardeCurveModel(w);
+  const x0 = 14, x1 = 346, yB = 118, yT = 18;
+  const X = (yr) => x0 + (yr - m.v) / Math.max(1, m.end - m.v) * (x1 - x0);
+  const Y = (q) => yB - Math.min(1, Math.max(0, q)) * (yB - yT);
+  const f = (n) => n.toFixed(1);
+  const clampX = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  const N = 56;
+  let d = "";
+  for (let i = 0; i <= N; i++){
+    const yr = m.v + (m.end - m.v) * (i / N);
+    d += (i ? " L" : "M") + f(X(yr)) + " " + f(Y(gardeQ(m, yr)));
+  }
+  const xa = X(m.a), xd = X(m.d);
+  const nowYr = Math.min(m.end, Math.max(m.v, Number(state.year) || m.a));
+  const xt = X(nowYr), yNow = Y(gardeQ(m, nowYr));
+  const labelX = clampX(xt, x0 + 40, x1 - 40);
+  const riseX = X(m.v + (m.a - m.v) * 0.62);
+  const nowInfo = gardeNowInfo(w);
+  let h = '';
+  h += '<svg class="garde-curve" viewBox="0 0 360 176" role="img" aria-label="' + esc("Courbe de garde : millésime " + m.v + ", apogée de " + m.a + " à " + m.d + ", puis déclin rapide. En " + nowInfo.yr + " : " + nowInfo.phase + ".") + '">';
+  h += '<defs><linearGradient id="gcFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b08d45" stop-opacity=".32"/><stop offset="1" stop-color="#b08d45" stop-opacity=".03"/></linearGradient></defs>';
+  h += '<rect class="gc-window" x="' + f(xa) + '" y="' + (yT - 6) + '" width="' + f(Math.max(2, xd - xa)) + '" height="' + (yB - yT + 6) + '" rx="6"></rect>';
+  h += '<line class="gc-axis" x1="' + x0 + '" y1="' + yB + '" x2="' + x1 + '" y2="' + yB + '"></line>';
+  h += '<path class="gc-area" d="' + d + ' L' + f(x1) + ' ' + yB + ' L' + f(x0) + ' ' + yB + ' Z"></path>';
+  h += '<path class="gc-line" d="' + d + '"></path>';
+  h += '<line class="gc-today" x1="' + f(xt) + '" y1="' + (yT - 4) + '" x2="' + f(xt) + '" y2="' + yB + '"></line>';
+  h += '<circle class="gc-dot" cx="' + f(xt) + '" cy="' + f(yNow) + '" r="4.5"></circle>';
+  h += '<text class="gc-today-label" x="' + f(labelX) + '" y="' + (yT - 8) + '" text-anchor="middle">Aujourd’hui ' + esc(String(nowInfo.yr)) + '</text>';
+  // Années clés sous l'axe : millésime, début d'apogée, fin de fenêtre
+  const yYr = yB + 15;
+  h += '<line class="gc-tick" x1="' + f(x0) + '" y1="' + yB + '" x2="' + f(x0) + '" y2="' + (yB + 5) + '"></line>';
+  h += '<text class="gc-year" x="' + f(x0) + '" y="' + yYr + '" text-anchor="start">' + esc(String(m.v)) + '</text>';
+  if (xa - x0 > 30 && xd - xa > 24){
+    h += '<line class="gc-tick" x1="' + f(xa) + '" y1="' + yB + '" x2="' + f(xa) + '" y2="' + (yB + 5) + '"></line>';
+    h += '<text class="gc-year" x="' + f(clampX(xa, x0 + 22, x1 - 22)) + '" y="' + yYr + '" text-anchor="middle">' + esc(String(m.a)) + '</text>';
+  }
+  if (xd - x0 > 30){
+    h += '<line class="gc-tick" x1="' + f(xd) + '" y1="' + yB + '" x2="' + f(xd) + '" y2="' + (yB + 5) + '"></line>';
+    h += '<text class="gc-year" x="' + f(clampX(xd, x0 + 22, x1)) + '" y="' + yYr + '" text-anchor="middle">' + esc(String(m.d)) + '</text>';
+  }
+  // Phases (masquées si la portion est trop étroite)
+  const yPh = yB + 31;
+  h += '<text class="gc-phase" x="' + x0 + '" y="' + yPh + '" text-anchor="start">Jeunesse</text>';
+  if (riseX - x0 > 56 && xa - riseX > 34) h += '<text class="gc-phase" x="' + f(riseX) + '" y="' + yPh + '" text-anchor="middle">Maturation</text>';
+  if (xd - xa > 44) h += '<text class="gc-phase" x="' + f((xa + xd) / 2) + '" y="' + yPh + '" text-anchor="middle">Apogée</text>';
+  if (x1 - xd > 40) h += '<text class="gc-phase" x="' + f((xd + x1) / 2) + '" y="' + yPh + '" text-anchor="middle">Déclin</text>';
+  h += '</svg>';
+  return h;
+}
+// Carte « Courbe de garde » de la feuille Options du vin : courbe + situation actuelle + réglage de l'estimation
+function gardeCardHTML(w){
+  const gi = gardeNowInfo(w);
+  const num = (name, label) => '<label><span>' + label + '</span><input type="number" name="' + name + '" inputmode="numeric" min="1800" max="2200" step="1" value="' + esc(String(Number(w[name]) || "")) + '"></label>';
+  let h = '<div class="garde-card" id="gardeCard">';
+  h += '<div class="garde-head"><span class="garde-title">📈 Courbe de garde</span><span class="garde-sub">apogée ' + esc(String(gi.m.a)) + ' → ' + esc(String(gi.m.d)) + '</span></div>';
+  h += gardeCurveSVG(w);
+  h += '<div class="garde-now gc-now-' + gi.cls + '"><span class="garde-now-ico" aria-hidden="true">📍</span><div class="garde-now-txt"><b>' + esc(gi.yr + " · " + gi.phase) + '</b><span>' + esc(gi.ageTxt + " — " + gi.detail) + '</span></div></div>';
+  h += '<details class="garde-edit"><summary>✏️ Ajuster l’estimation de garde</summary>';
+  h += '<form class="garde-form" novalidate>' + num("vintage", "Millésime") + num("apogee_start", "Apogée dès") + num("drink_until", "À boire jusqu’à")
+    + '<button type="submit" class="btn btn-sm btn-primary garde-save">Enregistrer</button></form>';
+  h += '<p class="hint garde-edit-hint">Après vos tests : avancez ou reculez l’apogée et la fin de garde — la courbe et le statut du vin se mettent à jour.</p>';
+  h += '</details></div>';
+  return h;
+}
+// Enregistre l'estimation de garde saisie dans la carte (millésime ≤ apogée ≤ fin de garde)
+async function saveGardeEstimate(w, form, btn){
+  const val = (name) => { const el = form.querySelector('[name="' + name + '"]'); return el && String(el.value).trim() !== "" ? Number(String(el.value).replace(",", ".")) : NaN; };
+  const v = val("vintage"), a = val("apogee_start"), d = val("drink_until");
+  const okYear = (y) => isFinite(y) && Math.floor(y) === y && y >= 1800 && y <= 2200;
+  if (!okYear(v)){ toast("Millésime invalide — saisissez une année entre 1800 et 2200.", true); return; }
+  if (!okYear(a)){ toast("Début d’apogée invalide — saisissez une année entre 1800 et 2200.", true); return; }
+  if (!okYear(d)){ toast("Fin de garde invalide — saisissez une année entre 1800 et 2200.", true); return; }
+  if (a < v){ toast("L’apogée ne peut pas commencer avant le millésime (" + v + ").", true); return; }
+  if (d < a){ toast("La fin de garde ne peut pas précéder le début de l’apogée (" + a + ").", true); return; }
+  if (btn) btn.disabled = true;
+  try{
+    await post("/api/wines/update", { id: w.id, vintage: v, apogee_start: a, drink_until: d });
+    await loadState();
+    const nw = state.wines.find(x => x.id === w.id);
+    if (nw && wineSheetId === w.id) renderWineSheet(nw);
+    toast("Estimation de garde mise à jour");
+  }catch(e){ toast(e.message || "Mise à jour impossible", true); if (btn) btn.disabled = false; }
+}
 function renderWineSheet(w){
   const box = $("#wineSheetBox"); if (!box || !w) return;
   const st = wineStatus(w);
@@ -520,6 +663,7 @@ function renderWineSheet(w){
     + '</div></div>'
     + '<button type="button" class="origin-close ws-close" data-sheet-act="close" aria-label="Fermer les options">✕</button></div>';
   h += '<div class="ws-status ' + st.cls + '">' + st.text + '</div>';
+  h += gardeCardHTML(w);
   h += '<div class="ws-meta">';
   h += '<div><span>Fenêtre idéale</span><b>' + w.apogee_start + ' → ' + w.drink_until + '</b></div>';
   if (inStock) h += '<div><span>Emplacement</span><b>' + esc(w.location || "—") + '</b></div>';
@@ -602,6 +746,13 @@ function bindWineSheet(){
     if (act === "close"){ closeWineSheet(); return; }
     const w = wineSheetWine(); if (!w) return;
     wineSheetAction(act, w, el, el.dataset.delta);
+  });
+  sh.addEventListener("submit", (e)=>{
+    const form = e.target && e.target.closest ? e.target.closest(".garde-form") : null;
+    if (!form || !sh.contains(form)) return;
+    e.preventDefault();
+    const w = wineSheetWine(); if (!w) return;
+    saveGardeEstimate(w, form, form.querySelector(".garde-save"));
   });
   document.addEventListener("keydown", (e)=>{ if (e.key === "Escape" && wineSheetId != null) closeWineSheet(); });
 }
@@ -700,12 +851,12 @@ const AROMA_FAMILIES = [
 ];
 const AROMA_BY_ID = {};
 AROMA_FAMILIES.forEach(f => { AROMA_BY_ID[f.id] = f; });
-// Styles recherchés : profil cible (0..10) pour la fraîcheur, l'onctuosité et les tanins
+// Styles recherchés : profil cible (0..10); fraîcheur et onctuosité sont complémentaires (onctuosite = 10 − fraicheur), tanins pour les rouges
 const WISH_STYLES = [
-  { id: "leger", label: "Léger & vif", sub: "frais, discret, sans lourdeur", ico: "🍃", target: { fraicheur: 7.5, onctuosite: 3.5, tanins: 2.5 } },
-  { id: "souple", label: "Souple & fruité", sub: "rond, gourmand, tanins doux", ico: "🍒", target: { fraicheur: 5, onctuosite: 6.5, tanins: 4 } },
-  { id: "ample", label: "Ample & généreux", sub: "plein en bouche, enveloppant", ico: "🥭", target: { fraicheur: 4, onctuosite: 7.5, tanins: 5.5 } },
-  { id: "puissant", label: "Puissant & structuré", sub: "tanins présents, longue finale", ico: "🛡️", target: { fraicheur: 5, onctuosite: 6.5, tanins: 8 } },
+  { id: "leger", label: "Léger & vif", sub: "frais, discret, sans lourdeur", ico: "🍃", target: { fraicheur: 7.5, onctuosite: 2.5, tanins: 2.5 } },
+  { id: "souple", label: "Souple & fruité", sub: "rond, gourmand, tanins doux", ico: "🍒", target: { fraicheur: 4.5, onctuosite: 5.5, tanins: 4 } },
+  { id: "ample", label: "Ample & généreux", sub: "plein en bouche, enveloppant", ico: "🥭", target: { fraicheur: 3, onctuosite: 7, tanins: 5.5 } },
+  { id: "puissant", label: "Puissant & structuré", sub: "tanins présents, longue finale", ico: "🛡️", target: { fraicheur: 4.5, onctuosite: 5.5, tanins: 8 } },
   { id: "any", label: "Peu importe", sub: "laissez Wine Manager choisir", ico: "✨", target: null },
 ];
 // Accords mets & vins : mots-clés reconnus (normalisés) et couleurs conseillées
@@ -784,12 +935,13 @@ function scoreWineForWish(w, ctx){
   const prof = wishWineProfile(w);
   let styleScore, styleDetail = "";
   if (ctx.style.target){
-    const keys = ["fraicheur", "onctuosite"].concat(w.color === "Rouge" ? ["tanins"] : []);
+    // Un seul axe fraîcheur ↔ onctuosité : on compare la fraîcheur (l'onctuosité en découle), plus les tanins pour un rouge
+    const keys = ["fraicheur"].concat(w.color === "Rouge" ? ["tanins"] : []);
     let sum = 0;
     keys.forEach(k => { sum += Math.abs(prof[k] - ctx.style.target[k]); });
     styleScore = Math.max(0, 1 - (sum / keys.length) / 10);
     if (!prof.has) styleDetail = "Profil non renseigné dans les fiches — estimé neutre (5/10)";
-    else styleDetail = "Profil : " + keys.map(k => (k === "fraicheur" ? "fraîcheur " : k === "onctuosite" ? "onctuosité " : "tanins ") + prof[k].toFixed(1)).join(", ");
+    else styleDetail = "Profil : fraîcheur " + prof.fraicheur.toFixed(1) + " (onctuosité " + (10 - prof.fraicheur).toFixed(1) + ")" + (w.color === "Rouge" ? ", tanins " + prof.tanins.toFixed(1) : "");
   } else {
     styleScore = 0.5;
     styleDetail = "Style libre";
@@ -1348,49 +1500,76 @@ function renderTastePickerStock(){
     + '<span class="tp-wine-go">Déguster →</span></button>').join("");
 }
 
-// ---- Profil du vin : schéma gradué (rail horizontal pour blancs/rosés/pétillants, étoile en Y pour les rouges) ----
+// ---- Profil du vin : schéma gradué à curseur unique (Onctuosité ↔ Fraîcheur) + branche Tanins pour les rouges ----
 function isRedWine(w){ return !!(w && w.color === "Rouge"); }
 function profileMode(){ return isRedWine(activeTastingWine()) ? "y" : "line"; }
 const PROFILE_SVG_NS = "http://www.w3.org/2000/svg";
-// Vue « line » : axe horizontal gradué, 0 = Onctuosité (à gauche), 10 = Fraîcheur (à droite)
+// Vue « line » : un seul curseur sur l'axe horizontal gradué, 0 = Onctuosité maximale (à gauche), 10 = Fraîcheur maximale (à droite)
 const PROFILE_LINE = { w: 360, h: 143, x0: 24, x1: 336, y: 60 };
-// Vue « y » : trois branches graduées partant du centre — Fraîcheur (haut), Onctuosité (bas gauche), Tanins (bas droite)
-const PROFILE_Y = (() => {
-  const cx = 180, cy = 146, L = 84;
-  const dirs = { fraicheur: { x: 0, y: -1 }, onctuosite: { x: -0.866, y: 0.5 }, tanins: { x: 0.866, y: 0.5 } };
-  const out = { cx, cy, L, branches: {} };
-  for (const k in dirs){
-    const d = dirs[k];
-    const ex = cx + d.x * L, ey = cy + d.y * L;
-    out.branches[k] = {
-      dx: d.x, dy: d.y, ex, ey, nx: -d.y, ny: d.x,
-      label: k === "fraicheur" ? { x: ex, y: ey - 26, anchor: "middle" } : k === "onctuosite" ? { x: ex - 6, y: ey + 36, anchor: "middle" } : { x: ex + 6, y: ey + 36, anchor: "middle" },
-      cls: k === "fraicheur" ? "f" : k === "onctuosite" ? "o" : "t",
-      text: k === "fraicheur" ? "Fraîcheur" : k === "onctuosite" ? "Onctuosité" : "Tanins",
-    };
-  }
-  return out;
-})();
+// Vue « y » (rouges) : même axe horizontal Onctuosité ↔ Fraîcheur, plus une branche Tanins qui descend du centre (0 en haut, 10 en bas)
+const PROFILE_Y = { w: 360, h: 240, cx: 180, cy: 92, L: 132, tanL: 92 };
 const PROFILE_META = {
-  onctuosite: { letter: "O", name: "Onctuosité" },
-  fraicheur: { letter: "F", name: "Fraîcheur" },
-  tanins: { letter: "T", name: "Tanins" },
+  fraicheur: { name: "Onctuosité ↔ Fraîcheur" },
+  onctuosite: { name: "Onctuosité" },
+  tanins: { name: "Tanins" },
 };
 function svgEl(tag, attrs){
   const el = document.createElementNS(PROFILE_SVG_NS, tag);
   if (attrs) for (const k in attrs) el.setAttribute(k, attrs[k]);
   return el;
 }
-// Vue « line » : le centre de l'axe = 0 ; la poignée Onctuosité s'écarte vers la gauche, la Fraîcheur vers la droite (10 = extrémité)
+function profileClamp(v){ return Math.min(10, Math.max(0, v)); }
+// Position de la poignée unique « profil » (data-branch fraicheur) : même formule dans les deux vues
 function profileLinePoint(branch, v){
-  const g = PROFILE_LINE, half = (g.x1 - g.x0) / 2, cx = (g.x0 + g.x1) / 2;
-  const dir = branch === "onctuosite" ? -1 : 1;
-  return { x: cx + dir * half * (v / 10), y: g.y };
+  const g = PROFILE_LINE;
+  return { x: g.x0 + (g.x1 - g.x0) * (profileClamp(v) / 10), y: g.y };
 }
 function profileYPoint(branch, v){
-  const g = PROFILE_Y, b = g.branches[branch];
-  const d = g.L * (v / 10);
-  return { x: g.cx + b.dx * d, y: g.cy + b.dy * d };
+  const g = PROFILE_Y, t = profileClamp(v) / 10;
+  if (branch === "tanins") return { x: g.cx, y: g.cy + g.tanL * t };
+  return { x: g.cx - g.L + 2 * g.L * t, y: g.cy };
+}
+// Dégradé de l'axe : doré (onctuosité) à gauche, neutre au centre, turquoise (fraîcheur) à droite
+function profileGradientDef(){
+  const defs = svgEl("defs", {});
+  // userSpaceOnUse : un dégradé en objectBoundingBox ne s'affiche pas sur une ligne horizontale (hauteur nulle)
+  const grad = svgEl("linearGradient", { id: "pbGrad", gradientUnits: "userSpaceOnUse", x1: "0", y1: "0", x2: "360", y2: "0" });
+  grad.appendChild(svgEl("stop", { offset: "0", "stop-color": "#d8ab55" }));
+  grad.appendChild(svgEl("stop", { offset: "0.5", "stop-color": "#b9a98a" }));
+  grad.appendChild(svgEl("stop", { offset: "1", "stop-color": "#3f9f99" }));
+  defs.appendChild(grad);
+  return defs;
+}
+// Graduations de l'axe horizontal (0..10 tous les 0,5) : moitié gauche dorée (onctuosité), moitié droite turquoise (fraîcheur)
+function profileAxisTicks(svg, g, horizontal){
+  const halfL = svgEl("g", { class: "pb-branch o" }), halfR = svgEl("g", { class: "pb-branch f" });
+  for (let i = 0; i <= 20; i++){
+    const major = i % 2 === 0, half = major ? (i % 10 === 0 ? 15 : 11) : 6;
+    const t = i / 20;
+    const x = horizontal ? g.x0 + (g.x1 - g.x0) * t : g.cx - g.L + 2 * g.L * t;
+    const y = horizontal ? g.y : g.cy;
+    const tick = svgEl("line", { class: "pb-tick" + (major ? " major" : "") + (i % 10 === 0 ? " end" : ""), x1: x, y1: y - half, x2: x, y2: y + half });
+    if (i <= 10) halfL.appendChild(tick); else halfR.appendChild(tick);
+  }
+  svg.appendChild(halfL); svg.appendChild(halfR);
+}
+// Poignée unique du profil (valeur 0..10 de fraîcheur) ; side = 1 sous l'axe, -1 au-dessus
+function profileHandle(side){
+  const h = svgEl("g", { class: "pb-handle e", "data-branch": "fraicheur", role: "slider", tabindex: "0", "aria-label": PROFILE_META.fraicheur.name, "aria-valuemin": "0", "aria-valuemax": "10", "aria-valuenow": "5" });
+  h.appendChild(svgEl("line", { class: "pb-stem", x1: 0, y1: side * 8, x2: 0, y2: side * 22 }));
+  h.appendChild(svgEl("circle", { class: "pb-knob", cx: 0, cy: side * 31, r: 14 }));
+  const t = svgEl("text", { class: "pb-letter", x: 0, y: side * 31, "text-anchor": "middle", dy: "0.36em" });
+  t.textContent = "=";
+  h.appendChild(t);
+  return h;
+}
+function profileTaninsHandle(){
+  const h = svgEl("g", { class: "pb-handle t", "data-branch": "tanins", role: "slider", tabindex: "0", "aria-label": "Tanins", "aria-valuemin": "0", "aria-valuemax": "10", "aria-valuenow": "5" });
+  h.appendChild(svgEl("circle", { class: "pb-knob", r: 14 }));
+  const t = svgEl("text", { class: "pb-letter", x: 0, y: 0, "text-anchor": "middle", dy: "0.36em" });
+  t.textContent = "T";
+  h.appendChild(t);
+  return h;
 }
 function buildProfileWidget(mode){
   const widget = $("#branchWidget"); if (!widget) return;
@@ -1398,62 +1577,47 @@ function buildProfileWidget(mode){
   widget.innerHTML = "";
   if (mode === "y"){
     const g = PROFILE_Y;
-    const svg = svgEl("svg", { class: "profile-svg profile-y", viewBox: "0 0 360 240", role: "group", "aria-label": "Profil du vin : branches graduées Onctuosité, Fraîcheur et Tanins, de 0 à 10" });
-    ["onctuosite", "fraicheur", "tanins"].forEach(k => {
-      const b = g.branches[k];
-      const grp = svgEl("g", { class: "pb-branch " + b.cls });
-      grp.appendChild(svgEl("line", { class: "pb-axis", x1: g.cx, y1: g.cy, x2: b.ex, y2: b.ey }));
-      for (let i = 1; i <= 20; i++){
-        const v = i / 2, major = i % 2 === 0, half = major ? 8 : 4.5;
-        const p = profileYPoint(k, v);
-        grp.appendChild(svgEl("line", { class: "pb-tick" + (major ? " major" : ""), x1: p.x - b.nx * half, y1: p.y - b.ny * half, x2: p.x + b.nx * half, y2: p.y + b.ny * half }));
-      }
-      svg.appendChild(grp);
-      const lab = svgEl("text", { class: "pb-label " + b.cls, x: b.label.x, y: b.label.y, "text-anchor": b.label.anchor });
-      lab.textContent = b.text;
-      svg.appendChild(lab);
-    });
+    const svg = svgEl("svg", { class: "profile-svg profile-y", viewBox: "0 0 360 240", role: "group", "aria-label": "Profil du vin : curseur unique Onctuosité (à gauche) ↔ Fraîcheur (à droite), et branche Tanins vers le bas, de 0 à 10" });
+    svg.appendChild(profileGradientDef());
+    profileAxisTicks(svg, g, false);
+    svg.appendChild(svgEl("line", { class: "pb-axis-mix", stroke: "url(#pbGrad)", x1: g.cx - g.L - 8, y1: g.cy, x2: g.cx + g.L + 8, y2: g.cy }));
+    const labO = svgEl("text", { class: "pb-label o", x: g.cx - g.L, y: g.cy + 36, "text-anchor": "start" }); labO.textContent = "Onctuosité";
+    const labF = svgEl("text", { class: "pb-label f", x: g.cx + g.L, y: g.cy + 36, "text-anchor": "end" }); labF.textContent = "Fraîcheur";
+    svg.appendChild(labO); svg.appendChild(labF);
+    // Branche Tanins : du centre (0) vers le bas (10)
+    const grp = svgEl("g", { class: "pb-branch t" });
+    grp.appendChild(svgEl("line", { class: "pb-axis", x1: g.cx, y1: g.cy, x2: g.cx, y2: g.cy + g.tanL }));
+    for (let i = 1; i <= 20; i++){
+      const v = i / 2, major = i % 2 === 0, half = major ? (i % 10 === 0 ? 11 : 8) : 4.5;
+      const p = profileYPoint("tanins", v);
+      grp.appendChild(svgEl("line", { class: "pb-tick" + (major ? " major" : "") + (i % 10 === 0 ? " end" : ""), x1: p.x - half, y1: p.y, x2: p.x + half, y2: p.y }));
+    }
+    svg.appendChild(grp);
+    const labT = svgEl("text", { class: "pb-label t", x: g.cx, y: g.cy + g.tanL + 30, "text-anchor": "middle" }); labT.textContent = "Tanins";
+    svg.appendChild(labT);
     svg.appendChild(svgEl("circle", { class: "pb-hub", cx: g.cx, cy: g.cy, r: 5.5 }));
-    ["fraicheur", "onctuosite", "tanins"].forEach(k => {
-      const m = PROFILE_META[k];
-      const h = svgEl("g", { class: "pb-handle " + k.charAt(0), "data-branch": k, role: "slider", tabindex: "0", "aria-label": m.name, "aria-valuemin": "0", "aria-valuemax": "10", "aria-valuenow": "5" });
-      h.appendChild(svgEl("circle", { class: "pb-knob", r: 14 }));
-      const t = svgEl("text", { class: "pb-letter", x: 0, y: 0, "text-anchor": "middle", dy: "0.36em" });
-      t.textContent = m.letter;
-      h.appendChild(t);
-      svg.appendChild(h);
-    });
+    svg.appendChild(profileHandle(-1));
+    svg.appendChild(profileTaninsHandle());
     widget.appendChild(svg);
   } else {
     const g = PROFILE_LINE;
-    const svg = svgEl("svg", { class: "profile-svg profile-line", viewBox: "0 0 360 143", role: "group", "aria-label": "Profil du vin : axe gradué de l’onctuosité (à gauche) à la fraîcheur (à droite)" });
-    const ticks = svgEl("g", { class: "pb-ticks" });
-    for (let i = 0; i <= 20; i++){
-      const major = i % 2 === 0, half = major ? (i % 10 === 0 ? 15 : 11) : 6;
-      const x = g.x0 + (g.x1 - g.x0) * (i / 20);
-      ticks.appendChild(svgEl("line", { class: "pb-tick" + (major ? " major" : "") + (i % 10 === 0 ? " end" : ""), x1: x, y1: g.y - half, x2: x, y2: g.y + half }));
-    }
-    svg.appendChild(ticks);
-    svg.appendChild(svgEl("line", { class: "pb-axis", x1: g.x0 - 8, y1: g.y, x2: g.x1 + 8, y2: g.y }));
+    const svg = svgEl("svg", { class: "profile-svg profile-line", viewBox: "0 0 360 143", role: "group", "aria-label": "Profil du vin : un seul curseur sur l’axe gradué, de l’Onctuosité (à gauche) à la Fraîcheur (à droite)" });
+    svg.appendChild(profileGradientDef());
+    profileAxisTicks(svg, g, true);
+    svg.appendChild(svgEl("line", { class: "pb-axis-mix", stroke: "url(#pbGrad)", x1: g.x0 - 8, y1: g.y, x2: g.x1 + 8, y2: g.y }));
     const labO = svgEl("text", { class: "pb-label o", x: 8, y: 131, "text-anchor": "start" }); labO.textContent = "Onctuosité";
     const labF = svgEl("text", { class: "pb-label f", x: 352, y: 131, "text-anchor": "end" }); labF.textContent = "Fraîcheur";
     svg.appendChild(labO); svg.appendChild(labF);
-    // poignées : O (dorée) sous l'axe, F (turquoise) au-dessus
-    const mk = (branch) => {
-      const m = PROFILE_META[branch];
-      const side = branch === "onctuosite" ? 1 : -1;
-      const h = svgEl("g", { class: "pb-handle " + branch.charAt(0), "data-branch": branch, role: "slider", tabindex: "0", "aria-label": m.name, "aria-valuemin": "0", "aria-valuemax": "10", "aria-valuenow": "5" });
-      h.appendChild(svgEl("line", { class: "pb-stem", x1: 0, y1: side * 8, x2: 0, y2: side * 22 }));
-      h.appendChild(svgEl("circle", { class: "pb-knob", cx: 0, cy: side * 31, r: 14 }));
-      const t = svgEl("text", { class: "pb-letter", x: 0, y: side * 31, "text-anchor": "middle", dy: "0.36em" });
-      t.textContent = m.letter;
-      h.appendChild(t);
-      return h;
-    };
-    svg.appendChild(mk("onctuosite"));
-    svg.appendChild(mk("fraicheur"));
+    svg.appendChild(profileHandle(1));
     widget.appendChild(svg);
   }
+}
+// Texte lu par les lecteurs d'écran : on nomme le côté atteint, pas seulement la valeur de fraîcheur
+function profileHandleText(branch, v){
+  if (branch === "tanins") return v.toFixed(1) + " sur 10 — tanins";
+  if (v < 5) return "Onctuosité " + (10 - v).toFixed(1) + " sur 10";
+  if (v > 5) return "Fraîcheur " + v.toFixed(1) + " sur 10";
+  return "5 sur 10 — équilibré, ni onctueux ni vif";
 }
 function positionProfileWidget(){
   const widget = $("#branchWidget"); if (!widget) return;
@@ -1464,11 +1628,17 @@ function positionProfileWidget(){
     const p = mode === "y" ? profileYPoint(b, v) : profileLinePoint(b, v);
     h.setAttribute("transform", "translate(" + p.x.toFixed(2) + " " + p.y.toFixed(2) + ")");
     h.setAttribute("aria-valuenow", v.toFixed(1));
-    h.setAttribute("aria-valuetext", v.toFixed(1) + " sur 10");
+    h.setAttribute("aria-valuetext", profileHandleText(b, v));
+    if (b === "fraicheur"){
+      // Lettre et couleur de la poignée unique : O (onctuosité, dorée) à gauche, F (fraîcheur, turquoise) à droite, = au centre
+      const letter = v < 5 ? "O" : v > 5 ? "F" : "=";
+      h.classList.remove("o", "f", "e"); h.classList.add(v < 5 ? "o" : v > 5 ? "f" : "e");
+      const t = h.querySelector(".pb-letter"); if (t) t.textContent = letter;
+    }
   });
-  const ro = $("#readOnctuosite"), rf = $("#readFraicheur"), rt = $("#readTanins");
-  if (ro) ro.textContent = tastingProfile.onctuosite.toFixed(1);
+  const rf = $("#readFraicheur"), ro = $("#readOnctuosite"), rt = $("#readTanins");
   if (rf) rf.textContent = tastingProfile.fraicheur.toFixed(1);
+  if (ro) ro.textContent = (10 - tastingProfile.fraicheur).toFixed(1);
   if (rt) rt.textContent = tastingProfile.tanins.toFixed(1);
   const tc = $("#readTaninsChip"); if (tc) tc.classList.toggle("hidden", mode !== "y");
 }
@@ -1481,11 +1651,11 @@ function renderProfile(){
 function syncProfileVisibility(){
   const red = isRedWine(activeTastingWine());
   const kind = $("#profileKind");
-  if (kind) kind.textContent = red ? "Rouge · 3 branches" : "Blanc, rosé, pétillant · 2 branches";
+  if (kind) kind.textContent = red ? "Rouge · 2 axes" : "Blanc, rosé, pétillant · 1 axe";
   const hint = $("#profileHint");
   if (hint) hint.textContent = red
-    ? "Étoile à trois branches graduées : Fraîcheur (vers le haut), Onctuosité (à gauche) et Tanins (à droite). Glissez une poignée, ou touchez une branche pour y amener la poignée."
-    : "Axe gradué de l’Onctuosité (à gauche) à la Fraîcheur (à droite). Glissez la poignée dorée sous l’axe ou la turquoise au-dessus, ou touchez directement l’axe.";
+    ? "Un seul curseur pour l’équilibre : glissez-le vers l’Onctuosité (à gauche) ou la Fraîcheur (à droite) — jamais les deux à la fois. La branche Tanins descend du centre."
+    : "Un seul curseur sur l’axe : glissez-le vers l’Onctuosité (à gauche) ou la Fraîcheur (à droite) — jamais les deux à la fois. Vous pouvez aussi toucher directement l’axe.";
   renderProfile();
 }
 function setBranchValue(branch, value){
@@ -1493,9 +1663,12 @@ function setBranchValue(branch, value){
   const v = Math.round(Math.min(10, Math.max(0, value)) * 2) / 2;
   if (tastingProfile[branch] === v){ return; }
   tastingProfile[branch] = v;
+  // Onctuosité et Fraîcheur sont complémentaires (10 − fraîcheur) : un vin ne peut pas être les deux à la fois
+  if (branch === "fraicheur") tastingProfile.onctuosite = Math.round((10 - v) * 2) / 2;
+  else if (branch === "onctuosite") tastingProfile.fraicheur = Math.round((10 - v) * 2) / 2;
   positionProfileWidget();
 }
-// Valeur (0..10) correspondant à un point de l'espace écran, selon la branche
+// Valeur (0..10) correspondant à un point de l'espace écran, selon l'axe
 function profileValueFromPoint(branch, clientX, clientY){
   const svg = $("#branchWidget .profile-svg"); if (!svg) return 5;
   const r = svg.getBoundingClientRect();
@@ -1503,29 +1676,24 @@ function profileValueFromPoint(branch, clientX, clientY){
   const vbW = mode === "y" ? 360 : PROFILE_LINE.w, vbH = mode === "y" ? 240 : PROFILE_LINE.h;
   const sx = (clientX - r.left) / r.width * vbW, sy = (clientY - r.top) / r.height * vbH;
   if (mode === "line"){
-    const g = PROFILE_LINE, half = (g.x1 - g.x0) / 2, cx = (g.x0 + g.x1) / 2;
-    const d = branch === "onctuosite" ? (cx - sx) / half : (sx - cx) / half;
-    return Math.min(10, Math.max(0, d * 10));
+    const g = PROFILE_LINE;
+    return profileClamp((sx - g.x0) / (g.x1 - g.x0) * 10);
   }
-  const g = PROFILE_Y, b = g.branches[branch];
-  const px = sx - g.cx, py = sy - g.cy;
-  const d = (px * b.dx + py * b.dy) / g.L * 10;
-  return Math.min(10, Math.max(0, d));
+  const g = PROFILE_Y;
+  if (branch === "tanins") return profileClamp((sy - g.cy) / g.tanL * 10);
+  return profileClamp((sx - (g.cx - g.L)) / (2 * g.L) * 10);
 }
-// Branche la plus proche d'un point (vue « y »), pour le toucher sur une branche ou au centre
+// Axe le plus proche d'un point (vue « y ») : l'axe horizontal du profil ou la branche Tanins
 function profileNearestYBranch(clientX, clientY){
   const svg = $("#branchWidget .profile-svg"); if (!svg) return "fraicheur";
   const r = svg.getBoundingClientRect();
   const sx = (clientX - r.left) / r.width * 360, sy = (clientY - r.top) / r.height * 240;
-  const g = PROFILE_Y; let best = null, bestD = Infinity;
-  for (const k in g.branches){
-    const b = g.branches[k];
-    const t = Math.min(1, Math.max(0, ((sx - g.cx) * b.dx + (sy - g.cy) * b.dy) / g.L));
-    const qx = g.cx + b.dx * g.L * t, qy = g.cy + b.dy * g.L * t;
-    const dist = Math.hypot(sx - qx, sy - qy);
-    if (dist < bestD){ bestD = dist; best = k; }
-  }
-  return best || "fraicheur";
+  const g = PROFILE_Y;
+  const tx = Math.min(g.cx + g.L, Math.max(g.cx - g.L, sx));
+  const dProfile = Math.hypot(sx - tx, sy - g.cy);
+  const ty = Math.min(g.cy + g.tanL, Math.max(g.cy, sy));
+  const dTanins = Math.hypot(sx - g.cx, sy - ty);
+  return dTanins < dProfile ? "tanins" : "fraicheur";
 }
 function bindBranchWidget(){
   const widget = $("#branchWidget"); if (!widget) return;
@@ -1537,12 +1705,7 @@ function bindBranchWidget(){
     let branch;
     if (handle && handle.dataset.branch){ branch = handle.dataset.branch; }
     else if (mode === "y"){ branch = profileNearestYBranch(e.clientX, e.clientY); }
-    else {
-      // Rail gradué : la poignée la plus proche (en valeur) de l'endroit touché suit le doigt
-      const vO = profileValueFromPoint("onctuosite", e.clientX, e.clientY);
-      const vF = profileValueFromPoint("fraicheur", e.clientX, e.clientY);
-      branch = Math.abs(tastingProfile.onctuosite - vO) <= Math.abs(tastingProfile.fraicheur - vF) ? "onctuosite" : "fraicheur";
-    }
+    else { branch = "fraicheur"; }
     profileDrag = { branch, pointerId: e.pointerId };
     try { svg.setPointerCapture(e.pointerId); } catch(err){}
     setBranchValue(branch, profileValueFromPoint(branch, e.clientX, e.clientY));
@@ -1562,28 +1725,26 @@ function bindBranchWidget(){
   widget.addEventListener("pointerup", endDrag);
   widget.addEventListener("pointercancel", endDrag);
   // Clavier : flèches (pas de 0,5), Page haut/bas (1), Début/Fin (0 / 10)
+  // Axe du profil : → / ↑ = plus de fraîcheur, ← / ↓ = plus d'onctuosité. Tanins : ↓ / → = plus de tanins, ↑ / ← = moins.
   const onKey = (e) => {
     const h = e.target && e.target.closest ? e.target.closest(".pb-handle") : null; if (!h) return;
     const b = h.dataset.branch; if (!(b in tastingProfile)) return;
     const cur = tastingProfile[b]; let v = null;
-    if (e.key === "ArrowLeft" || e.key === "ArrowDown") v = cur - 0.5;
-    else if (e.key === "ArrowRight" || e.key === "ArrowUp") v = cur + 0.5;
+    const tan = b === "tanins";
+    if (e.key === "ArrowLeft") v = cur + (tan ? -0.5 : -0.5);
+    else if (e.key === "ArrowRight") v = cur + 0.5;
+    else if (e.key === "ArrowDown") v = cur + (tan ? 0.5 : -0.5);
+    else if (e.key === "ArrowUp") v = cur + (tan ? -0.5 : 0.5);
     else if (e.key === "PageDown") v = cur - 1;
     else if (e.key === "PageUp") v = cur + 1;
     else if (e.key === "Home") v = 0;
     else if (e.key === "End") v = 10;
     if (v === null) return;
     e.preventDefault();
-    profileFocusBranch = b;
     setBranchValue(b, v);
-    if (tastingProfile[b] === v && profileFocusBranch){
-      // le rendu n'a pas eu lieu (valeur inchangée) : on garde simplement le focus
-      profileFocusBranch = null;
-    } else if (profileFocusBranch){
-      const again = widget.querySelector('.pb-handle[data-branch="' + b + '"]');
-      profileFocusBranch = null;
-      if (again){ try { again.focus({ preventScroll: true }); } catch(err){ try { again.focus(); } catch(e2){} } }
-    }
+    // Le rendu éventuel recrée la poignée : on la refocalise pour que le clavier reste sur la branche
+    const again = widget.querySelector('.pb-handle[data-branch="' + b + '"]');
+    if (again){ try { again.focus({ preventScroll: true }); } catch(err){ try { again.focus(); } catch(e2){} } }
   };
   widget.addEventListener("keydown", onKey);
 }
@@ -2560,8 +2721,11 @@ function renderPlanLegendHomeMini(){
     }).join("") || '<p class="hint">Aucun vin pour le moment.</p>';
   }
   const home = $("#homePlan");
+  const homeCfg = $("#homePlanConfig");
+  if (homeCfg) homeCfg.onclick = ()=> setTab("plan");
   if (home && state.plan){
     const shelves = state.plan.shelves || [];
+    if (homeShelfId && !shelves.some(x=>x.id === homeShelfId)) homeShelfId = null;
     home.className = "mini-cave" + (shelves.length ? "" : " is-empty");
     home.innerHTML = "";
     home.setAttribute("role", "group");
@@ -2575,10 +2739,11 @@ function renderPlanLegendHomeMini(){
         const vert = shelfAxis(sh) === "vertical";
         const bar = document.createElement("button"); bar.type = "button";
         const filled = shelfFilledCount(sh), cap = shelfCapacity(sh);
-        bar.className = "mc-shelf " + (vert ? "vertical" : "horizontal") + (locateWineId !== null && shelfHasWine(sh, locateWineId) ? " located" : "");
+        bar.className = "mc-shelf " + (vert ? "vertical" : "horizontal") + (sh.id === homeShelfId ? " on" : "") + (locateWineId !== null && shelfHasWine(sh, locateWineId) ? " located" : "");
         bar.dataset.shelfId = sh.id;
-        bar.title = "Voir l’étagère « " + sh.label + " » et ses vins — " + shelfKindText(sh) + " · " + filled + "/" + cap + " bouteille(s)";
-        bar.setAttribute("aria-label", "Voir l’étagère " + sh.label + " et ses vins (" + filled + " sur " + cap + " places)");
+        bar.setAttribute("aria-pressed", sh.id === homeShelfId ? "true" : "false");
+        bar.title = "Voir les vins de l’étagère « " + sh.label + " » — " + shelfKindText(sh) + " · " + filled + "/" + cap + " bouteille(s)";
+        bar.setAttribute("aria-label", "Afficher les vins de l’étagère " + sh.label + " (" + filled + " sur " + cap + " places)");
         bar.style.left = sh.x + "%"; bar.style.top = sh.y + "%";
         if (vert){ bar.style.width = "8px"; bar.style.height = sh.length + "%"; }
         else { bar.style.width = sh.length + "%"; bar.style.height = "8px"; }
@@ -2616,19 +2781,50 @@ function renderPlanLegendHomeMini(){
         ? '<span><i class="mc-legend-bar" aria-hidden="true"></i> Étagère</span>' + colors.map(c=>'<span><i class="mc-legend-dot" style="background:' + colorHex(c) + '" aria-hidden="true"></i> ' + esc(c) + '</span>').join("")
         : "";
     }
+    renderHomeShelfInfo();
     home.onclick = (ev)=>{
       const dot = ev.target.closest ? ev.target.closest(".mc-dot") : null;
       if (dot && home.contains(dot)){ const wid = Number(dot.dataset.wineId); if (wid) openWineSheet(wid); return; }
       const shelfBtn = ev.target.closest ? ev.target.closest(".mc-shelf") : null;
-      if (shelfBtn && home.contains(shelfBtn)){ openShelfFromHome(shelfBtn.dataset.shelfId); return; }
-      setTab("plan");
+      if (shelfBtn && home.contains(shelfBtn)){
+        // Aperçu en lecture seule : on affiche les vins de l'étagère sous le mini-plan, sans ouvrir le plan
+        homeShelfId = homeShelfId === shelfBtn.dataset.shelfId ? null : shelfBtn.dataset.shelfId;
+        renderPlanLegendHomeMini();
+        return;
+      }
+      // Cave vide : seul le bouton « Dessiner ma cave » mène au plan
+      if (ev.target.closest && ev.target.closest(".mc-empty-cta")){ setTab("plan"); return; }
+      // Clic sur une zone vide : on ne navigue pas et on ne modifie rien
     };
-    home.onkeydown = (ev)=>{
-      if (ev.target !== home) return;
-      if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); setTab("plan"); }
-    };
-    home.tabIndex = 0;
   }
+}
+// Aperçu de l'accueil : vins rangés dans l'étagère sélectionnée (lecture seule ; clic sur un vin = données du vin)
+function renderHomeShelfInfo(){
+  const box = $("#homeShelfInfo"); if (!box) return;
+  const shelves = state.plan ? (state.plan.shelves || []) : [];
+  const sh = homeShelfId ? shelves.find(x => x.id === homeShelfId) : null;
+  if (!sh){ homeShelfId = null; box.hidden = true; box.innerHTML = ""; return; }
+  const filled = shelfFilledCount(sh), cap = shelfCapacity(sh);
+  const groups = groupWineList(shelfPlacedWines(sh));
+  let h = '<div class="mc-info-head"><b>🏷️ ' + esc(sh.label) + '</b><span class="mc-info-count">' + filled + '/' + cap + ' place' + (cap > 1 ? 's' : '') + '</span></div>';
+  h += '<div class="mc-info-meta">' + esc(shelfKindText(sh)) + '</div>';
+  if (!groups.length){
+    h += '<p class="hint mc-info-empty">Cette étagère est vide pour le moment.</p>';
+  } else {
+    h += '<div class="mc-info-list">' + groups.map(function(g){
+      const w = g.wine, st = wineStatus(w);
+      return '<button type="button" class="mc-info-wine" data-info-wine="' + w.id + '" title="Voir les données de ' + esc(w.name + " " + (w.vintage || "")) + '">'
+        + '<i class="mc-info-dot" style="background:' + colorHex(w.color) + '" aria-hidden="true"></i>'
+        + '<span class="mc-info-name"><b>' + esc(w.name) + '</b> <small>' + esc(String(w.vintage || "")) + '</small>'
+        + '<em class="mc-info-status ' + st.cls + '">' + esc(st.text) + '</em></span>'
+        + (g.count > 1 ? '<span class="mc-info-qty" title="Emplacements de ce vin dans l’étagère">×' + g.count + '</span>' : '')
+        + '<span class="mc-info-arrow" aria-hidden="true">›</span></button>';
+    }).join("") + '</div>';
+  }
+  h += '<p class="hint mc-info-hint">Cliquez un vin pour afficher ses données. Pour modifier le plan, utilisez « Configurer le plan » ci-dessous.</p>';
+  box.innerHTML = h;
+  box.hidden = false;
+  $$("#homeShelfInfo [data-info-wine]").forEach(function(b){ b.onclick = function(){ openWineSheet(Number(b.dataset.infoWine)); }; });
 }
 // Liste « Mes étagères et leur contenu » : chaque ligne sélectionne l'étagère dans le plan.
 function renderShelfIndex(){

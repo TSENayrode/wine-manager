@@ -100,6 +100,8 @@
             <div id="homePlan" class="mini-cave"></div>
             <div id="homePlanLegend" class="mc-legend" aria-hidden="true"></div>
             <p class="hint" id="ovPlanHint"></p>
+            <div id="homeShelfInfo" class="mc-info" hidden></div>
+            <div class="mc-actions"><button type="button" class="btn btn-sm btn-ghost" id="homePlanConfig">⚙️ Configurer le plan de la cave</button></div>
           </div>
         </div>
       </div>
@@ -236,8 +238,8 @@
       </div>
 
       <div class="card step-card profile-card">
-        <div class="step-head"><span class="step-ico">🎚️</span><h3>Profil du vin</h3><span class="profile-kind" id="profileKind">2 branches</span></div>
-        <p class="hint" id="profileHint">Glissez les poignées le long des graduations, ou touchez directement l’axe.</p>
+        <div class="step-head"><span class="step-ico">🎚️</span><h3>Profil du vin</h3><span class="profile-kind" id="profileKind">1 axe</span></div>
+        <p class="hint" id="profileHint">Un seul curseur sur l’axe : glissez-le vers l’Onctuosité (à gauche) ou la Fraîcheur (à droite), ou touchez directement l’axe.</p>
         <div id="branchWidget" class="branch-widget" data-mode="line"></div>
         <div class="branch-reads">
           <span class="read o"><i class="dot"></i>Onctuosité <b id="readOnctuosite">5.0</b><em>/10</em></span>
