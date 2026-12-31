@@ -8,6 +8,8 @@ on:
       - "web/**"
       - "mobile/**"
       - "wm-tools/build-mobile.js"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

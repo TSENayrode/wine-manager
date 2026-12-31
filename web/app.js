@@ -28,6 +28,10 @@ let wishShowAll = false;             // afficher aussi les vins qui corresponden
 let pendingUpdate = null;            // dernière version trouvée sur GitHub
 let majApkTag = "";                  // version de l’APK en cours de téléchargement/installation (application Android)
 let appVersion = "";                 // version du programme renvoyée par /api/version
+let appCanUpdate = true;             // /api/version.can_update : mise à jour intégrée possible (PC Windows)
+let updateCheckBusy = false;         // une vérification est déjà en cours
+const UPDATE_TTL = 60000;            // âge maximal d’une vérification avant d’en relancer une en arrière-plan
+const UPDATE_LATEST_URL = "https://github.com/TSENayrode/wine-manager/releases/latest";
 let updateInfo = { status: "idle", latest: "", html: "", checkedAt: 0 };
 let notesWineId = null;              // vin dont on consulte les notes (fenêtre ouverte depuis le Stock)
 let rebuyWineId = null;              // vin en cours de rachat (fenêtre « J'ai racheté une bouteille »)
@@ -207,7 +211,7 @@ function setTab(tab){
     settings: ["Paramètres", "Thème visuel et mises à jour de l’application"],
   };
   const pair = titles[tab] || titles.home;
-  if (tab === "settings" && prev !== "settings"){ renderSettings(); if (!updateInfo.checkedAt) checkForUpdates(false, true); }
+  if (tab === "settings" && prev !== "settings"){ renderSettings(); if (!updateInfo.checkedAt || Date.now() - updateInfo.checkedAt > UPDATE_TTL) checkForUpdates(false, true); }
   $("#pageTitle").textContent = pair[0];
   $("#pageSub").textContent = pair[1];
   setSidebarOpen(false);
@@ -682,6 +686,7 @@ function gardeCardHTML(w){
   h += '<form class="garde-form" novalidate>' + num("vintage", "Millésime") + num("apogee_start", "Apogée dès") + num("drink_until", "À boire jusqu’à")
     + '<button type="submit" class="btn btn-sm btn-primary garde-save">Enregistrer</button></form>';
   h += '<p class="hint garde-edit-hint">Après vos tests : avancez ou reculez l’apogée et la fin de garde — la courbe et le statut du vin se mettent à jour.</p>';
+  h += '<button type="button" class="garde-info-btn" data-sheet-act="gardeinfo">📖 Étapes de vie du vin — sur quoi se basent ces dates ?</button>';
   h += '</details></div>';
   return h;
 }
@@ -703,6 +708,70 @@ async function saveGardeEstimate(w, form, btn){
     if (nw && wineSheetId === w.id) renderWineSheet(nw);
     toast("Estimation de garde mise à jour");
   }catch(e){ toast(e.message || "Mise à jour impossible", true); if (btn) btn.disabled = false; }
+}
+// ---- Fenêtre « Étapes de vie du vin » : détail de l’estimation de garde et de ses bases ----
+let gardeModalWineId = null;
+function openGardeModal(w){
+  const m = $("#gardeModal"), body = $("#gardeBody"); if (!m || !body || !w) return;
+  gardeModalWineId = w.id;
+  const gi = gardeNowInfo(w);
+  const mm = gi.m;
+  const rise = mm.v + (mm.a - mm.v) * 0.62;
+  const matStart = Math.min(mm.a, Math.max(mm.v, Math.ceil(rise)));
+  const steps = [
+    { key: "Millésime", ico: "🍇", titre: "Millésime", de: mm.v, a: mm.v, desc: "Année des vendanges : le vin commence sa vie et se referme souvent après la mise en bouteille." },
+    { key: "Jeunesse", ico: "🌱", titre: "Jeunesse", de: mm.v, a: matStart - 1, desc: "Le vin se referme un peu : les arômes se mettent en place, les tanins s’assouplissent." },
+    { key: "Maturation", ico: "🫧", titre: "Maturation", de: matStart, a: mm.a - 1, desc: "Le vin s’ouvre et se complexifie (environ 62 % du chemin avant le début d’apogée)." },
+    { key: "Apogée", ico: "✨", titre: "Apogée", de: mm.a, a: mm.d, desc: "Fenêtre idéale de dégustation, du début d’apogée jusqu’à la fin de garde." },
+    { key: "Déclin", ico: "🍂", titre: "Déclin", de: mm.d + 1, a: mm.end, desc: "La fenêtre idéale est passée : le vin perd de son éclat, à boire sans attendre." }
+  ];
+  let h = '<p class="garde-lead">Pour ce vin, l’estimation de garde se lit en cinq étapes, du millésime jusqu’à la fin du déclin. Les années sont calculées à partir de trois repères enregistrés sur la fiche du vin.</p>';
+  h += '<div class="garde-info-curve">' + gardeCurveSVG(w, "gardeinfo") + '</div>';
+  h += '<div class="garde-now gc-now-' + gi.cls + '"><span class="garde-now-ico" aria-hidden="true">📍</span><div class="garde-now-txt"><b>' + esc(gi.yr + " · " + gi.phase) + '</b><span>' + esc(gi.ageTxt + " — " + gi.detail) + '</span></div></div>';
+  h += '<div class="garde-steps">';
+  steps.forEach(s => {
+    const courant = gi.phase === s.key;
+    const vide = s.a < s.de;
+    const plage = vide ? "—" : (s.de === s.a ? String(s.de) : s.de + " → " + s.a);
+    const nbAns = vide ? "" : plural(s.a - s.de + 1, "an", "ans");
+    h += '<div class="garde-step' + (courant ? " now" : "") + (vide ? " empty" : "") + '">';
+    h += '<span class="garde-step-ico" aria-hidden="true">' + s.ico + '</span>';
+    h += '<div class="garde-step-main"><div class="garde-step-top"><b>' + esc(s.titre) + '</b><span class="garde-step-yrs">' + esc(plage) + (nbAns ? " · " + esc(nbAns) : "") + '</span>' + (courant ? '<span class="garde-step-now">Aujourd’hui</span>' : '') + '</div><span class="garde-step-desc">' + esc(s.desc) + '</span></div></div>';
+  });
+  h += '</div>';
+  if (gi.phase === "Millésime à venir") h += '<p class="garde-warn">⏳ Millésime à venir : ' + esc(gi.detail) + '. Les étapes seront franchies à partir de ' + esc(String(mm.v)) + '.</p>';
+  h += '<div class="garde-basis">';
+  h += '<h4>📌 Sur quoi se basent ces dates ?</h4>';
+  h += '<ul>';
+  h += '<li><b>Trois repères enregistrés pour ce vin</b> : le millésime (' + esc(String(mm.v)) + '), le début d’apogée (' + esc(String(mm.a)) + ') et la fin de garde (' + esc(String(mm.d)) + '). Toutes les étapes et la courbe sont calculées à partir de ces années.</li>';
+  h += '<li><b>À l’ajout d’un vin</b>, ces dates viennent du profil de garde choisi dans le formulaire (millésime + décalage) : À boire jeune (apogée +0 an, fin +2 ans), Léger (+1 / +2), Moyen (+2 / +5), Garde (+4 / +10), Grand cru (+8 / +20).</li>';
+  h += '<li><b>Ajout rapide depuis l’onglet Déguster</b> : pour un vin blanc, rosé ou orange, apogée à l’année en cours + 1 et fin à + 4 ; pour un vin rouge ou pétillant, + 2 et + 8.</li>';
+  h += '<li><b>Sans précision</b> : à défaut, l’application retient l’année en cours + 2 pour le début d’apogée et + 8 pour la fin de garde (côté mobile : millésime + 2 et millésime + 8).</li>';
+  h += '<li><b>Ajustements manuels</b> : « ✏️ Ajuster l’estimation de garde » permet d’avancer ou de reculer l’apogée et la fin de garde après vos dégustations. L’origine de la date (profil ou saisie manuelle) n’est pas conservée.</li>';
+  h += '<li><b>Ce qui n’est pas pris en compte</b> : la région, le cépage, l’appellation ou le millésime ne modifient pas automatiquement l’estimation — ces dates sont une estimation indicative, pas une garantie.</li>';
+  h += '</ul>';
+  h += '<h4>📈 Comment la courbe est dessinée</h4>';
+  h += '<ul>';
+  h += '<li>Au millésime, la qualité relative part de 42 % (0,42) puis descend à un creux de 30 % (0,30) à 30 % du temps avant l’apogée.</li>';
+  h += '<li>Elle remonte ensuite en douceur jusqu’à 100 % au début de l’apogée : la maturité commence à 62 % du chemin entre le millésime et l’apogée (arrondie à l’année supérieure).</li>';
+  h += '<li>Pendant l’apogée (début → fin de garde), elle forme un plateau en léger dôme de 100 % à 93 %.</li>';
+  h += '<li>Après la fin de garde, elle chute raide jusqu’à environ 5 % : la fin du déclin est fixée à la fin de garde + max(2 ans, 45 % de la durée de l’apogée arrondie).</li>';
+  h += '</ul>';
+  h += '<p class="garde-warn">⚠️ Estimation indicative : ces dates sont une aide pour planifier vos ouvertures, à confronter à vos dégustations et au conseil du producteur.</p>';
+  h += '</div>';
+  body.innerHTML = h;
+  const sub = $("#gardeSub");
+  if (sub) sub.textContent = "🍷 " + w.name + (w.vintage ? " " + w.vintage : "") + (w.aoc ? " · " + w.aoc : "") + (w.producer ? " · " + w.producer : "");
+  m.hidden = false;
+  syncBodyScroll();
+  body.scrollTop = 0;
+  const closeBtn = m.querySelector(".origin-close"); if (closeBtn){ try{ closeBtn.focus({ preventScroll: true }); }catch(e){} }
+}
+function closeGardeModal(){
+  const m = $("#gardeModal"); if (!m || m.hidden) return;
+  m.hidden = true;
+  gardeModalWineId = null;
+  syncBodyScroll();
 }
 function renderWineSheet(w){
   const box = $("#wineSheetBox"); if (!box || !w) return;
@@ -785,6 +854,7 @@ async function wineSheetAction(act, w, btn, delta){
   if (act === "situate"){ closeWineSheet(); locateWine(w.id); return; }
   if (act === "origin"){ closeWineSheet(); if (window.Geo) Geo.openOrigin(w, { wineName: w.name + (w.vintage ? " " + w.vintage : "") }); return; }
   if (act === "fiche"){ closeWineSheet(); if (typeof openFicheModal === "function") openFicheModal(w.id); return; }
+  if (act === "gardeinfo"){ closeWineSheet(); openGardeModal(w); return; }
   if (act === "edit"){ closeWineSheet(); fillForm(w); return; }
   if (act === "del"){
     if (!confirm("Supprimer ce vin de la cave ?")) return;
@@ -1233,7 +1303,7 @@ function closeWishModal(){
 }
 // Bloque le défilement de la page tant qu'une fenêtre (modale) est ouverte
 function syncBodyScroll(){
-  const open = ["#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#photoLightbox", "#tour", "#originModal", "#ficheModal", "#webWineModal", "#wineSheet"].some(sel => { const el = $(sel); return el && !el.hidden; });
+  const open = ["#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#photoLightbox", "#tour", "#originModal", "#ficheModal", "#gardeModal", "#webWineModal", "#wineSheet"].some(sel => { const el = $(sel); return el && !el.hidden; });
   document.body.classList.toggle("no-scroll", open);
 }
 // ================= Fenêtre « Notes de dégustation » (accès depuis le Stock) =================
@@ -1417,17 +1487,27 @@ function updateBadges(show){
   const nb = $("#navUpdateBadge"); if (nb) nb.hidden = !show;
   const sub = $("#sideUpdateBtn"); if (sub) sub.hidden = !show;
   const badge = $("#updateBadge"); if (badge) badge.hidden = !show;
-  const btn = $("#updateInstallBtn"); if (btn) btn.hidden = !(show && pendingUpdate);
+  const btn = $("#updateInstallBtn"); if (btn) btn.hidden = !(show && pendingUpdate && pendingUpdate.url);
 }
+// Comparaison stricte de versions « v0.10.6 » / « 0.10.6 » : renvoie 1, 0 ou -1, ou null si l’une est illisible
+// (jamais 0 par défaut : une version illisible ne doit pas être annoncée comme « à jour »).
 function compareVersions(a, b){
-  const pa = String(a || "0").replace(/^v/i, "").split(/[.\-+]/).map(x => parseInt(x, 10) || 0);
-  const pb = String(b || "0").replace(/^v/i, "").split(/[.\-+]/).map(x => parseInt(x, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++){ const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  const parse = (s) => {
+    const m = String(s == null ? "" : s).trim().match(/^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.(\d+))?$/i);
+    return m ? [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0), Number(m[4] || 0)] : null;
+  };
+  const pa = parse(a), pb = parse(b);
+  if (!pa || !pb) return null;
+  for (let i = 0; i < 4; i++){ const d = pa[i] - pb[i]; if (d) return d > 0 ? 1 : -1; }
   return 0;
 }
+// Mise à jour intégrée possible : APK Android avec le pont natif window.WMUpdate, ou programme PC Windows (/api/version can_update).
+function majIntegreeDisponible(){ return estApkAndroid() || (appCanUpdate && window.WM_STATIC !== true); }
+function horodatage(ts){ try{ return new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); }catch(e){ return ""; } }
 async function loadVersion(){
   try{
     const v = await api("/api/version");
+    if (v && typeof v.can_update === "boolean") appCanUpdate = v.can_update;
     if (v && v.version){
       appVersion = v.version;
       const cur = $("#updateCurrent"); if (cur) cur.textContent = "v" + appVersion;
@@ -1437,47 +1517,81 @@ async function loadVersion(){
   }catch(e){}
 }
 async function checkForUpdates(manual, silent){
-  if (!manual && !appVersion){ try{ const v = await api("/api/version"); if (v && v.version) appVersion = v.version; }catch(e){} }
+  if (updateCheckBusy) return;
+  updateCheckBusy = true;
+  if (!appVersion){ await loadVersion(); }
   const btn = $("#updateCheckBtn");
   const latestEl = $("#updateLatest");
   if (manual){ if (btn){ btn.disabled = true; btn.textContent = "Vérification…"; } setUpdateStatus("Recherche de la dernière version sur GitHub…", "pending"); }
+  let ctrl = null, timer = null;
   try{
-    const res = await fetch("https://api.github.com/repos/" + UPDATE_REPO + "/releases/latest", { headers: { "Accept": "application/vnd.github+json" }, cache: "no-store" });
+    if (typeof AbortController === "function"){ ctrl = new AbortController(); timer = setTimeout(() => { try{ ctrl.abort(); }catch(e){} }, 15000); }
+    // ?t=… contourne tout cache HTTP (GitHub répond avec max-age=60) ; pas d’en-tête Cache-Control (préflight CORS).
+    const res = await fetch("https://api.github.com/repos/" + UPDATE_REPO + "/releases/latest?t=" + Date.now(), {
+      headers: { "Accept": "application/vnd.github+json" },
+      cache: "no-store",
+      signal: ctrl ? ctrl.signal : undefined
+    });
+    if (timer){ clearTimeout(timer); timer = null; }
     if (!res.ok) throw new Error("GitHub a répondu " + res.status);
     const rel = await res.json();
     const tag = String(rel.tag_name || rel.name || "").trim();
-    if (!/^[A-Za-z0-9._-]+$/.test(tag)) throw new Error("Version publiée illisible");
+    if (!/^v?\d+(?:\.\d+){1,3}$/.test(tag)) throw new Error("Version publiée illisible");
+    if (!appVersion) throw new Error("version installée inconnue");
+    const cmp = compareVersions(tag, appVersion);
+    if (cmp === null) throw new Error("version installée illisible");
     const apkAndroid = estApkAndroid();
     const asset = (rel.assets || []).find(a => a.name === (apkAndroid ? "WineManager-android.apk" : "WineManager.exe"));
-    const cmp = appVersion ? compareVersions(tag, appVersion) : 0;
-    pendingUpdate = { tag, url: asset ? asset.browser_download_url : "", size: asset ? asset.size : 0, notes: rel.html_url || "", date: rel.published_at || "", apk: apkAndroid };
+    const lienRelease = rel.html_url || UPDATE_LATEST_URL;
+    pendingUpdate = { tag, url: asset ? asset.browser_download_url : "", size: asset ? asset.size : 0, notes: lienRelease, date: rel.published_at || "", apk: apkAndroid };
     updateInfo.latest = tag; updateInfo.checkedAt = Date.now();
     if (latestEl) latestEl.textContent = tag + (asset ? " (" + (asset.size / 1048576).toFixed(1).replace(".", ",") + " Mo)" : "");
-    if (!appVersion){ setUpdateStatus("Impossible de connaître la version installée.", "err"); updateBadges(false); return; }
-    if (cmp > 0 && asset){
-      updateInfo.status = "available";
-      updateBadges(true);
-      setUpdateStatus(apkAndroid
-        ? "🎉 La version <b>" + esc(tag) + "</b> est disponible (vous avez la " + esc(appVersion) + "). Cliquez « Installer la mise à jour » : Wine Manager télécharge la nouvelle APK, puis Android propose de l’installer par-dessus. Vos données restent intactes."
-        : "🎉 La version <b>" + esc(tag) + "</b> est disponible (vous avez la " + esc(appVersion) + "). Cliquez « Installer la mise à jour » : Wine Manager télécharge la nouvelle version, redémarre et vos données restent intactes.", "ok");
+    if (cmp > 0){
+      if (!asset){
+        // Release plus récente mais fichier attendu absent : ne JAMAIS annoncer « à jour ».
+        updateInfo.status = "manual";
+        updateBadges(false);
+        setUpdateStatus("🎉 La version <b>" + esc(tag) + "</b> est publiée (vous avez la " + esc(appVersion) + "), mais le fichier « " + (apkAndroid || estApplicationAndroid() ? "WineManager-android.apk" : "WineManager.exe") + " » n’y est pas joint. Téléchargez-la sur <a href=\"" + esc(lienRelease) + "\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Releases</a>.", "pending");
+      } else if (!majIntegreeDisponible()){
+        // Version mobile (PWA navigateur ou ancienne APK sans pont natif) : pas d’installation automatique, lien Releases.
+        updateInfo.status = "manual";
+        updateBadges(false);
+        setUpdateStatus("🎉 La version <b>" + esc(tag) + "</b> est disponible (vous avez la " + esc(appVersion) + "). " + (estApplicationAndroid() ? "Téléchargez la nouvelle APK sur GitHub Releases, puis installez-la par-dessus : vos données restent dans l’application." : "La mise à jour automatique n’est pas disponible pour la version mobile : téléchargez la nouvelle version sur GitHub Releases, puis rechargez cette page. Vos données restent dans ce navigateur.") + " <a href=\"" + esc(UPDATE_LATEST_URL) + "\" target=\"_blank\" rel=\"noopener noreferrer\">Ouvrir GitHub Releases</a>", "ok");
+      } else {
+        updateInfo.status = "available";
+        updateBadges(true);
+        setUpdateStatus(apkAndroid
+          ? "🎉 La version <b>" + esc(tag) + "</b> est disponible (vous avez la " + esc(appVersion) + "). Cliquez « Installer la mise à jour » : Wine Manager télécharge la nouvelle APK, puis Android propose de l’installer par-dessus. Vos données restent intactes."
+          : "🎉 La version <b>" + esc(tag) + "</b> est disponible (vous avez la " + esc(appVersion) + "). Cliquez « Installer la mise à jour » : Wine Manager télécharge la nouvelle version, redémarre et vos données restent intactes.", "ok");
+      }
     } else {
       updateInfo.status = "uptodate";
       pendingUpdate = null;
       updateBadges(false);
-      setUpdateStatus("✅ Wine Manager est à jour (version " + esc(appVersion) + "). Dernière vérification : " + new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + ".", "ok");
+      setUpdateStatus("✅ Wine Manager est à jour (version " + esc(appVersion) + "). Dernière vérification : " + esc(horodatage(updateInfo.checkedAt)) + ".", "ok");
     }
   }catch(err){
-    if (manual || !silent){
-      updateInfo.status = "error";
-      setUpdateStatus("⚠️ Vérification impossible (" + esc(err.message || "pas de connexion") + "). Vérifiez votre connexion Internet, puis réessayez. Vous pouvez aussi télécharger la dernière version sur github.com/" + UPDATE_REPO + "/releases.", "err");
-    }
+    // Erreur toujours affichée (même en vérification automatique) : jamais « à jour » par défaut.
+    updateInfo.status = "error";
+    updateInfo.checkedAt = Date.now();
+    updateBadges(false);
+    const msg = ctrl && err && err.name === "AbortError" ? "délai dépassé" : (err && err.message ? err.message : "pas de connexion");
+    setUpdateStatus("⚠️ Vérification impossible (" + esc(msg) + "). Vérifiez votre connexion Internet, puis réessayez. Vous pouvez aussi télécharger la dernière version sur github.com/" + UPDATE_REPO + "/releases.", "err");
   }finally{
+    if (timer) clearTimeout(timer);
+    updateCheckBusy = false;
     if (btn){ btn.disabled = false; btn.textContent = "🔄 Vérifier les mises à jour"; }
   }
 }
 async function installUpdate(){
   const u = pendingUpdate;
   if (!u || !u.tag || updateInfo.status !== "available"){ toast("Aucune mise à jour à installer", true); return; }
+  if (!u.url){
+    // Aucun fichier téléchargeable : on ouvre la page GitHub Releases, jamais un téléchargement vide.
+    if (u.notes) window.open(u.notes, "_blank", "noopener");
+    else toast("Téléchargez la dernière version sur GitHub Releases", true);
+    return;
+  }
   // Application Android (APK) : la nouvelle APK est téléchargée par le pont natif window.WMUpdate,
   // puis Android ouvre son écran d’installation (les données de l’application sont conservées).
   if (estApkAndroid()){ installerMajApk(u); return; }
@@ -1509,7 +1623,8 @@ async function installUpdate(){
       await new Promise(r => setTimeout(r, 900));
       try{
         const v = await api("/api/version");
-        if (v && v.version && compareVersions(v.version, u.tag) >= 0){ location.reload(); return; }
+        const cv = v && v.version ? compareVersions(v.version, u.tag) : null;
+        if (cv !== null && cv >= 0){ location.reload(); return; }
       }catch(e){ /* serveur momentanément arrêté : normal pendant le remplacement */ }
       if (Date.now() - t0 > 45000){
         setProg("Le redémarrage prend plus de temps que prévu. Rechargez la page dans quelques secondes (F5).", 100);
@@ -1572,6 +1687,15 @@ window.wmMajApkEtat = function(info){
     finir();
   }
 };
+// Appelé par l’activité Android (MainActivity.onResume) et à chaque retour sur l’onglet : revérifie si le dernier contrôle date de plus de 60 s.
+window.wmVerifierMaj = function(){
+  try{
+    if (majApkTag && updateInfo.status === "pending") return true;
+    if (!updateCheckBusy && Date.now() - (updateInfo.checkedAt || 0) > UPDATE_TTL) checkForUpdates(false, true);
+  }catch(e){}
+  return true;
+};
+document.addEventListener("visibilitychange", function(){ if (!document.hidden) window.wmVerifierMaj(); });
 function openSettingsUpdates(){
   if (currentTab !== "settings") setTab("settings");
   const card = $("#updateCard");
@@ -1583,7 +1707,7 @@ function renderSettings(){
   const cur = $("#updateCurrent"); if (cur && appVersion) cur.textContent = "v" + appVersion;
   const side = $("#sideVersion"); if (side && appVersion) side.textContent = "v" + appVersion.split(".").slice(0, 2).join(".");
   const about = $("#aboutVersion"); if (about && appVersion) about.textContent = "v" + appVersion;
-  updateBadges(updateInfo.status === "available" && !!pendingUpdate);
+  updateBadges(updateInfo.status === "available" && !!pendingUpdate && !!pendingUpdate.url);
 }
 function activeTastingWine(){
   return state.wines.find(w => w.id === activeTastingWineId) || null;
@@ -3824,6 +3948,9 @@ document.addEventListener("DOMContentLoaded", ()=>{
   const fpb = $("#fichePdfBtn"); if (fpb) fpb.onclick = ()=>{ const w = ficheMergedWine(); if (w && window.Fiche) Fiche.download(w); };
   const fpr = $("#fichePrintBtn"); if (fpr) fpr.onclick = ()=>{ const w = ficheMergedWine(); if (w && window.Fiche) Fiche.print(w); };
   document.addEventListener("keydown", ev => { const fm = $("#ficheModal"); if (ev.key === "Escape" && fm && !fm.hidden) closeFicheModal(); });
+  // --- Étapes de vie du vin (estimation de garde) : fermeture ---
+  $$("#gardeModal [data-garde-close]").forEach(el => el.onclick = closeGardeModal);
+  document.addEventListener("keydown", ev => { const gm = $("#gardeModal"); if (ev.key === "Escape" && gm && !gm.hidden) closeGardeModal(); });
   // --- Origine : suggestions pays / région / AOC + carte d’origine ---
   ["fCountry","fRegion","fAoc"].forEach(id=>{
     const el = $("#"+id); if (!el) return;
@@ -4107,6 +4234,7 @@ function retourCouches(){
     { sel: "#tour", fermer: closeTour },
     { sel: "#webWineModal", fermer: closeWebImportModal },
     { sel: "#ficheModal", fermer: closeFicheModal },
+    { sel: "#gardeModal", fermer: closeGardeModal },
     { sel: "#originModal", fermer: function(){ if (window.Geo && Geo.closeOrigin) Geo.closeOrigin(); } },
     { sel: "#photoLightbox", fermer: closeLightbox },
     { sel: "#wishModal", fermer: closeWishModal },
@@ -4152,7 +4280,11 @@ function retourSync(){
       try{ retourIgnorer++; history.back(); }catch(e){ retourIgnorer = Math.max(0, retourIgnorer - 1); }
     }
   });
-  // 2) fenêtres ouvertes : une entrée d’historique chacune (pour le geste retour)
+  // 2) fenêtres ouvertes : une entrée d’historique chacune (pour le geste retour).
+  //    Si un history.back() vient d’être demandé (fenêtre fermée puis autre fenêtre ouverte dans le même
+  //    geste, ex. feuille Options → étapes de garde), on attend l’événement popstate correspondant :
+  //    pousser l’entrée maintenant la ferait aussitôt consommer par ce retour en arrière.
+  if (retourIgnorer > 0) return;
   retourCouches().forEach(function(c){
     const el = document.querySelector(c.sel); if (!el || el.hidden) return;
     if (retourPileIndex(el) >= 0) return;
@@ -4174,7 +4306,13 @@ function initRetour(){
     if (el) obs.observe(el, { attributes: true, attributeFilter: ["hidden"] });
   });
   window.addEventListener("popstate", function(){
-    if (retourIgnorer > 0){ retourIgnorer--; return; }
+    if (retourIgnorer > 0){
+      retourIgnorer--;
+      // Retour d’historique demandé par l’application : une fois arrivé, on réconcilie la pile
+      // (les fenêtres ouvertes entre-temps reçoivent enfin leur entrée d’historique).
+      if (retourIgnorer === 0){ try{ retourSync(); }catch(e){} }
+      return;
+    }
     retourFermerDessus(true);
   });
   retourSync();

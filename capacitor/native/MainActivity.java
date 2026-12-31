@@ -52,6 +52,17 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {}
     }
 
+    /** Au retour dans l’application (reprise) : l’application web revérifie discrètement les mises à jour. */
+    @Override
+    public void onResume() {
+        super.onResume();
+        try {
+            if (bridge != null && bridge.getWebView() != null) {
+                bridge.getWebView().evaluateJavascript("window.wmVerifierMaj && window.wmVerifierMaj();", null);
+            }
+        } catch (Exception ignored) {}
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
@@ -95,6 +106,34 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {}
     }
 
+    /** Version nettoyée pour un nom de fichier sûr (lettres, chiffres, point, tiret, souligné). */
+    private static String nomVersion(String version) {
+        String v = version == null ? "" : version.replaceAll("[^A-Za-z0-9._-]", "");
+        return v.length() == 0 ? "maj" : v;
+    }
+
+    /** Fichier local de l’APK pour une version donnée, dans le cache (getCacheDir()/maj/). */
+    private File fichierApk(String version) {
+        return new File(new File(getCacheDir(), "maj"), "WineManager-" + nomVersion(version) + ".apk");
+    }
+
+    /** Vrai si le fichier est une APK plausible : taille suffisante et en-tête ZIP PK\x03\x04. */
+    private static boolean apkValide(File apk) {
+        try {
+            if (apk == null || !apk.isFile() || apk.length() < 50000) return false;
+            java.io.FileInputStream fis = new java.io.FileInputStream(apk);
+            try {
+                byte[] tete = new byte[4];
+                int n = fis.read(tete);
+                return n == 4 && tete[0] == 'P' && tete[1] == 'K' && tete[2] == 3 && tete[3] == 4;
+            } finally {
+                try { fis.close(); } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Pont JavaScript window.WMUpdate : app.js appelle window.WMUpdate.installer(url, version). */
     public class MajApk {
         @JavascriptInterface
@@ -111,6 +150,20 @@ public class MainActivity extends BridgeActivity {
                 } catch (Exception ignored) {}
                 return;
             }
+            // APK déjà téléchargée et valide (ex. après avoir accordé l’autorisation d’installation) :
+            // on rouvre directement l’écran d’installation sans re-télécharger.
+            try {
+                final File deja = fichierApk(version);
+                if (apkValide(deja) && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || getPackageManager().canRequestPackageInstalls())) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            lancerInstallation(deja);
+                        }
+                    });
+                    return;
+                }
+            } catch (Exception ignored) {}
             majEnCours = true;
             Thread t = new Thread(new Runnable() {
                 @Override
@@ -127,9 +180,9 @@ public class MainActivity extends BridgeActivity {
         HttpURLConnection cnx = null;
         InputStream in = null;
         FileOutputStream fos = null;
+        File cible = null;
+        boolean terminee = false;
         try {
-            String v = version == null ? "" : version.replaceAll("[^A-Za-z0-9._-]", "");
-            if (v.length() == 0) v = "maj";
             File dossier = new File(getCacheDir(), "maj");
             if (!dossier.exists() && !dossier.mkdirs()) {
                 envoyerErreur("dossier", null);
@@ -146,7 +199,8 @@ public class MainActivity extends BridgeActivity {
                     }
                 }
             }
-            final File apk = new File(dossier, "WineManager-" + v + ".apk");
+            final File apk = new File(dossier, "WineManager-" + nomVersion(version) + ".apk");
+            cible = apk;
 
             URL u = new URL(url);
             cnx = (HttpURLConnection) u.openConnection();
@@ -197,11 +251,13 @@ public class MainActivity extends BridgeActivity {
             in = null;
             cnx.disconnect();
             cnx = null;
-            if (recu < 50000) {
+            // Intégrité : taille minimale, total annoncé respecté, en-tête ZIP d’une APK.
+            if (recu < 50000 || (total > 0 && recu != total) || !apkValide(apk)) {
                 apk.delete();
                 envoyerErreur("incomplet", null);
                 return;
             }
+            terminee = true;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -209,6 +265,10 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         } catch (Exception e) {
+            // Supprime le fichier partiel pour ne jamais proposer une APK tronquée.
+            if (cible != null && !terminee) {
+                try { cible.delete(); } catch (Exception ignored) {}
+            }
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             envoyerErreur("telechargement", msg);
         } finally {

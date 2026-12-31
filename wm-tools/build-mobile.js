@@ -173,6 +173,14 @@ function buildIndexHtml(version) {
   }
   // Le marqueur de version n’est pas utilisé dans index.html aujourd’hui, mais on le remplace par prudence.
   html = replaceAll(html, VERSION_MARKER, version);
+  // 6) Contournement du cache des anciens service workers : chaque asset local porte la version en paramètre
+  //    (?v=0.10.6). Au premier lancement après l’installation d’une nouvelle APK, l’ancien service worker
+  //    (cache-first sur les assets) ne retrouve plus ses anciennes URL en cache et sert les fichiers frais.
+  const versioned = ["style.css", "favicon.png", "geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "app.js", "wm-web.js", "wm-static.js"];
+  for (const name of versioned) {
+    html = replaceAll(html, 'href="' + name + '"', 'href="' + name + '?v=' + version + '"');
+    html = replaceAll(html, 'src="' + name + '"', 'src="' + name + '?v=' + version + '"');
+  }
   return html;
 }
 

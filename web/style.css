@@ -1339,6 +1339,42 @@ button.hero-chip-alert:hover{background:#fff}
   .fiche-grid{grid-template-columns:1fr}
 }
 
+/* ===== Fenêtre « Étapes de vie du vin » (estimation de garde) ===== */
+.garde-modal{position:fixed;inset:0;z-index:88;display:flex;align-items:center;justify-content:center;padding:calc(18px + var(--safe-top)) calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left))}
+.garde-modal[hidden]{display:none}
+.garde-scrim{position:absolute;inset:0;background:var(--scrim);backdrop-filter:blur(3px)}
+.garde-box{position:relative;width:min(760px,100%);max-height:calc(100vh - 36px - var(--safe-top) - var(--safe-bottom));display:flex;flex-direction:column;background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow-lg);padding:18px 20px 16px;overflow:hidden;animation:tpIn .22s ease}
+.garde-box-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.garde-box-head h3{margin:0;color:var(--brand);font-size:22px;letter-spacing:-.1px}
+.garde-box-body{min-height:0;overflow:auto;margin-top:10px;padding-right:4px}
+.garde-lead{margin:0 0 8px;font-size:13px;line-height:1.45;color:var(--ink2)}
+.garde-info-curve{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 8px 4px}
+.garde-box-body .garde-now{margin:8px 0 10px}
+.garde-steps{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.garde-step{display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.garde-step.now{border-color:var(--gold);background:var(--note-bg,#fbf3df);box-shadow:0 0 0 2px rgba(176,141,69,.18)}
+.garde-step.empty{opacity:.55}
+.garde-step-ico{font-size:18px;line-height:1.2;flex:0 0 auto}
+.garde-step-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.garde-step-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.garde-step-top b{font-size:14px;color:var(--ink)}
+.garde-step-yrs{font-size:12.5px;font-weight:800;color:var(--gold-text)}
+.garde-step-now{margin-left:auto;font-size:10.5px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;color:var(--gold-ink,#fff);background:var(--gold,#b08d45);border-radius:999px;padding:2px 8px}
+.garde-step-desc{font-size:12.5px;line-height:1.4;color:var(--ink2)}
+.garde-basis{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.garde-basis h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--gold-text)}
+.garde-basis ul{margin:0 0 10px;padding-left:18px;display:flex;flex-direction:column;gap:5px}
+.garde-basis li{font-size:12.5px;line-height:1.45;color:var(--ink2)}
+.garde-basis li b{color:var(--ink)}
+.garde-warn{margin:8px 0 0;font-size:12px;line-height:1.4;color:var(--ink2);background:rgba(176,141,69,.1);border:1px dashed rgba(176,141,69,.5);border-radius:10px;padding:7px 10px}
+.garde-info-btn{display:block;width:100%;margin:6px 0 2px;padding:8px 10px;border:1px solid var(--gold,#b08d45);border-radius:10px;background:var(--note-bg,#fbf3df);color:var(--note-ink,var(--ink));font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;text-align:center}
+.garde-info-btn:hover,.garde-info-btn:focus-visible{background:var(--gold);color:var(--gold-ink,#fff)}
+@media (max-width:560px){
+  .garde-modal{align-items:flex-start;padding:calc(10px + var(--safe-top)) calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left))}
+  .garde-box{max-height:calc(100vh - 20px - var(--safe-top) - var(--safe-bottom));overflow:auto;padding:14px 14px 12px}
+  .garde-box-body{overflow:visible;padding-right:0}
+}
+
 /* ===== Sélecteur d’origine (pays / région / AOC) ===== */
 .origin-grid{display:grid;grid-template-columns:1fr 1fr 1.15fr auto;gap:0 12px;align-items:start}
 .origin-grid .field{margin-bottom:10px}

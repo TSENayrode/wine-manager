@@ -902,12 +902,32 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Service worker (app-shell hors-ligne) : uniquement en http/https, jamais en file://
+  // Service worker (app-shell hors-ligne de la PWA navigateur) :
+  //   - jamais dans l’application native (APK Capacitor) : les fichiers sont déjà embarqués
+  //     dans l’APK et un service worker y mettait en cache les réponses de l’API GitHub
+  //     (proxy same-origin CapacitorHttp), ce qui figeait la version « dernière publiée » ;
+  //   - dans l’APK, on désinscrit les service workers et on supprime les caches wm-mobile-*
+  //     laissés par les anciennes versions (nettoyage au premier lancement après mise à jour) ;
+  //   - en PWA navigateur : uniquement en http/https, jamais en file://.
   // ---------------------------------------------------------------------------
   try {
     var loc = window.location;
     var nav = window.navigator;
-    if (loc && (loc.protocol === "http:" || loc.protocol === "https:") && nav && nav.serviceWorker && typeof nav.serviceWorker.register === "function") {
+    var plateformeNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
+    if (apkNatif() || plateformeNative) {
+      if (nav && nav.serviceWorker && typeof nav.serviceWorker.getRegistrations === "function") {
+        nav.serviceWorker.getRegistrations().then(function (regs) {
+          (regs || []).forEach(function (r) { try { r.unregister(); } catch (e) {} });
+        }).catch(function () {});
+      }
+      if (window.caches && typeof window.caches.keys === "function") {
+        window.caches.keys().then(function (keys) {
+          (keys || []).forEach(function (k) {
+            if (String(k).indexOf("wm-mobile-") === 0) { try { window.caches.delete(k); } catch (e) {} }
+          });
+        }).catch(function () {});
+      }
+    } else if (loc && (loc.protocol === "http:" || loc.protocol === "https:") && nav && nav.serviceWorker && typeof nav.serviceWorker.register === "function") {
       nav.serviceWorker.register("sw.js").catch(function (e) {
         if (window.console && console.warn) console.warn("Wine Manager : service worker non enregistré.", e);
       });

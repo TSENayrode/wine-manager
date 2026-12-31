@@ -653,6 +653,22 @@
   </div>
 </div>
 
+<!-- Fenêtre « Étapes de vie du vin » : détail de l’estimation de garde et de ses bases -->
+<div id="gardeModal" class="garde-modal" hidden role="dialog" aria-modal="true" aria-labelledby="gardeTitle">
+  <div class="garde-scrim" data-garde-close></div>
+  <div class="garde-box">
+    <div class="garde-box-head">
+      <div class="origin-head-txt">
+        <span class="origin-kicker">📈 Estimation de garde</span>
+        <h3 id="gardeTitle">Étapes de vie du vin</h3>
+        <div id="gardeSub" class="origin-wine"></div>
+      </div>
+      <button type="button" class="origin-close" data-garde-close aria-label="Fermer les étapes de vie du vin">✕</button>
+    </div>
+    <div class="garde-box-body" id="gardeBody"></div>
+  </div>
+</div>
+
 <!-- Fenêtre « Origine du vin » : carte du monde → pays → région → AOC -->
 <div id="originModal" class="origin-modal" hidden role="dialog" aria-modal="true" aria-labelledby="originTitle">
   <div class="origin-scrim"></div>

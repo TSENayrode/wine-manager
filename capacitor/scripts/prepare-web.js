@@ -51,9 +51,15 @@ function checkTree(dir, label) {
     if (!fs.existsSync(path.join(dir, name))) fail(label + " : fichier manquant " + name);
   }
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
-  const idxWeb = html.indexOf('<script src="wm-web.js"></script>');
-  const idxShim = html.indexOf('<script src="wm-static.js"></script>');
-  const idxApp = html.indexOf('<script src="app.js"></script>');
+  // Les balises script portent ?v=<version> (contournement du cache des anciens service workers) : le paramètre est facultatif ici.
+  const posScript = function (src, name) {
+    const re = new RegExp('<script src="' + name.replace(/\./g, "\\.") + '(?:\?[^"]*)?"></script>');
+    const m = src.match(re);
+    return m ? m.index : -1;
+  };
+  const idxWeb = posScript(html, "wm-web.js");
+  const idxShim = posScript(html, "wm-static.js");
+  const idxApp = posScript(html, "app.js");
   if (idxWeb === -1 || idxShim === -1 || idxApp === -1) fail(label + " : balises script wm-web.js / wm-static.js / app.js introuvables dans index.html.");
   if (!(idxWeb < idxShim && idxShim < idxApp)) fail(label + " : ordre des scripts incorrect (attendu wm-web.js puis wm-static.js avant app.js).");
   const sw = fs.readFileSync(path.join(dir, "sw.js"), "utf8");

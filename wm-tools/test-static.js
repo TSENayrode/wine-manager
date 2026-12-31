@@ -62,24 +62,32 @@ function loadShim(storage, options) {
   const pageUrl = options.pageUrl || "https://tsenayrode.github.io/wine-manager/";
   const parsed = new URL(pageUrl);
   const registrations = [];
+  const unregistrations = [];
   const sandbox = {
     console: { log: console.log, warn: function () {}, error: console.error },
     setTimeout, clearTimeout, URL, URLSearchParams, Response, TextEncoder, TextDecoder,
     localStorage: storage,
     location: { protocol: parsed.protocol, origin: parsed.origin, href: parsed.href, pathname: parsed.pathname },
     navigator: options.withServiceWorker ? {
-      serviceWorker: { register: function (script) { registrations.push(script); return Promise.resolve({}); } }
+      serviceWorker: {
+        register: function (script) { registrations.push(script); return Promise.resolve({}); },
+        getRegistrations: function () { return Promise.resolve([{ unregister: function () { unregistrations.push("wm"); return Promise.resolve(true); } }]); }
+      }
     } : {},
     fetch: function () { return globalThis.fetch.apply(globalThis, arguments); }
   };
   if (options.document) sandbox.document = options.document;
   if (options.MutationObserver) sandbox.MutationObserver = options.MutationObserver;
   if (options.WMUpdate) sandbox.WMUpdate = options.WMUpdate;
+  if (options.Capacitor) sandbox.Capacitor = options.Capacitor;
+  if (options.navigator) sandbox.navigator = options.navigator;
+  if (options.caches) sandbox.caches = options.caches;
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(shimSource, sandbox, { filename: "mobile/wm-static.js" });
   sandbox.__registrations = registrations;
+  sandbox.__unregistrations = unregistrations;
   return sandbox;
 }
 
@@ -633,7 +641,61 @@ test("service worker : enregistré en relatif uniquement en http/https, jamais e
   const sw = fs.readFileSync(path.join(ROOT, "mobile", "sw.js"), "utf8");
   assert.match(sw, /url\.pathname\.indexOf\("\/api\/"\) !== -1/);
   assert.match(sw, /url\.href\.indexOf\("\/api\/"\) !== -1/);
-  assert.ok(sw.indexOf("event.respondWith") < sw.indexOf("/api/") || sw.indexOf("if (url.pathname.indexOf(\"/api/\")") !== -1, "garde /api/ avant tout respondWith");
+  assert.ok(sw.indexOf("if (url.pathname.indexOf(\"/api/\")") !== -1, "garde /api/ avant tout respondWith");
+  // Cause racine des mises à jour figées dans l’APK : les URL proxy CapacitorHttp (same-origin) ne doivent jamais être interceptées.
+  assert.ok(sw.indexOf('url.pathname.indexOf("/_capacitor_") !== -1') !== -1, "URL internes Capacitor (/_capacitor_…) ignorées");
+  assert.ok(sw.indexOf('url.href.indexOf("_capacitor_") !== -1') !== -1, "proxy CapacitorHttp ignoré");
+  assert.ok(sw.indexOf("url.searchParams.has(\"u\")") !== -1, "paramètre ?u= du proxy ignoré");
+  // Liste blanche de l’app-shell : seuls les fichiers de APP_SHELL sont gérés.
+  assert.ok(sw.indexOf("function dansAppShell(url)") !== -1, "liste blanche APP_SHELL");
+  assert.ok(sw.indexOf("if (!dansAppShell(url)) return;") !== -1, "aucune interception hors app-shell");
+  // Préchargement forcé depuis le réseau (jamais l’ancien cache HTTP) et network-first pour les assets.
+  assert.ok(sw.indexOf('new Request(u, { cache: "reload" })') !== -1, "cache.addAll avec cache reload");
+  assert.ok(sw.indexOf("caches.match(request).then(function (cached)") === -1, "plus de cache-first aveugle sur les assets");
+  assert.ok(sw.indexOf("return caches.match(request, { ignoreSearch: true });") !== -1, "repli hors-ligne sur le cache");
+  const iFetchAsset = sw.indexOf("// Assets de l’app-shell : network-first");
+  assert.ok(iFetchAsset !== -1 && sw.slice(iFetchAsset).indexOf("fetch(request).then") !== -1 && sw.slice(iFetchAsset).indexOf("fetch(request).then") < sw.slice(iFetchAsset).indexOf("caches.match(request"), "assets : réseau d’abord, cache en secours");
+  // cache.put("index.html") réservé aux navigations.
+  assert.equal(sw.split('cache.put("index.html"').length - 1, 1, "index.html mis en cache uniquement pour les navigations");
+});
+
+test("service worker : jamais enregistré dans l’application native (APK), nettoyage des anciens service workers et caches", async () => {
+  const deleted = [];
+  const fakeCaches = {
+    keys: function () { return Promise.resolve(["wm-mobile-0.10.5", "autre-cache"]); },
+    "delete": function (k) { deleted.push(k); return Promise.resolve(true); }
+  };
+  // APK récente : pont WMUpdate présent, same-origin https://localhost (le SW y était enregistré avant v0.10.6).
+  const ctxApk = loadShim(new MemoryStorage(), {
+    withServiceWorker: true, pageUrl: "https://localhost/", caches: fakeCaches,
+    WMUpdate: { installer: function () {} }
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(Array.from(ctxApk.__registrations), [], "APK : aucun enregistrement de service worker");
+  assert.deepEqual(Array.from(ctxApk.__unregistrations), ["wm"], "APK : service worker existant désinscrit");
+  assert.deepEqual(deleted, ["wm-mobile-0.10.5"], "APK : seuls les caches wm-mobile-* sont supprimés");
+  assert.ok(ctxApk.WMStatic && ctxApk.WMStatic.version === VERSION, "shim toujours fonctionnel");
+
+  // Application Capacitor native sans pont WMUpdate (plateforme native) : même comportement.
+  deleted.length = 0;
+  const ctxCap = loadShim(new MemoryStorage(), {
+    withServiceWorker: true, pageUrl: "https://localhost/", caches: fakeCaches,
+    Capacitor: { isNativePlatform: function () { return true; } }
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(Array.from(ctxCap.__registrations), [], "Capacitor natif : aucun enregistrement de service worker");
+  assert.deepEqual(Array.from(ctxCap.__unregistrations), ["wm"], "Capacitor natif : SW désinscrit");
+  assert.deepEqual(deleted, ["wm-mobile-0.10.5"], "Capacitor natif : caches wm-mobile-* supprimés");
+
+  // PWA navigateur (ni WMUpdate ni Capacitor natif) : le service worker reste enregistré, rien n’est supprimé.
+  deleted.length = 0;
+  const ctxPwa = loadShim(new MemoryStorage(), {
+    withServiceWorker: true, pageUrl: "https://tsenayrode.github.io/wine-manager/", caches: fakeCaches
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(Array.from(ctxPwa.__registrations), ["sw.js"], "PWA navigateur : sw.js toujours enregistré");
+  assert.deepEqual(Array.from(ctxPwa.__unregistrations), [], "PWA navigateur : aucun service worker désinscrit");
+  assert.deepEqual(deleted, [], "PWA navigateur : aucun cache supprimé");
 });
 
 test("interface de mise à jour : bouton d’installation masqué, statut remplacé par le lien Releases, sans boucle", async () => {
@@ -1190,6 +1252,114 @@ test("zones de sécurité mobiles : encoche, heure, batterie et barre de gestes 
   const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
   assert.ok(yml.indexOf("run: node scripts/apply-android.js") !== -1 && yml.indexOf("apply-android.js") < yml.indexOf("assembleDebug --no-daemon"), "CI : thème et marges appliqués avant la compilation Gradle");
   assert.ok(capReadme.indexOf("adjustMarginsForEdgeToEdge") !== -1 && capReadme.indexOf("Zones de sécurité") !== -1, "README capacitor : zones de sécurité documentées");
+});
+
+test("mise à jour robuste : anti-cache, délai max, version stricte, asset manquant, statut manuel PWA, revérification à la reprise", async () => {
+  const appJs = fs.readFileSync(path.join(ROOT, "web", "app.js"), "utf8");
+  const java = fs.readFileSync(path.join(ROOT, "capacitor", "native", "MainActivity.java"), "utf8");
+  const apply = fs.readFileSync(path.join(ROOT, "capacitor", "scripts", "apply-android.js"), "utf8");
+  const ymlA = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
+  const ymlP = fs.readFileSync(path.join(ROOT, ".github", "workflows", "pages.yml"), "utf8");
+
+  // app.js : plus aucun cache possible de la réponse GitHub (paramètre ?t=), délai maximal de 15 s.
+  assert.ok(appJs.indexOf('"/releases/latest?t=" + Date.now()') !== -1, "URL GitHub avec paramètre anti-cache ?t=");
+  assert.ok(appJs.indexOf("AbortController") !== -1 && appJs.indexOf("ctrl.abort()") !== -1 && appJs.indexOf("15000") !== -1, "délai maximal de 15 s");
+  assert.ok(appJs.indexOf("Cache-Control") === -1 || appJs.indexOf("pas d’en-tête Cache-Control") !== -1, "pas d’en-tête Cache-Control (préflight CORS)");
+  // Version publiée stricte et comparaisons sans faux « à jour ».
+  assert.ok(appJs.indexOf("/^v?\\d+(?:\\.\\d+){1,3}$/") !== -1, "tag de release strictement numérique");
+  assert.ok(appJs.indexOf("if (!pa || !pb) return null;") !== -1, "compareVersions renvoie null si illisible");
+  // Comportement réel de compareVersions extrait de app.js.
+  const srcCmp = appJs.slice(appJs.indexOf("function compareVersions(a, b){"), appJs.indexOf("function majIntegreeDisponible(){"));
+  const cmpCtx = {};
+  vm.runInNewContext(srcCmp + "; r = [compareVersions('v0.10.6','0.10.5'), compareVersions('0.10.6','v0.10.6'), compareVersions('0.10.4','0.10.6'), compareVersions('v0.10.6',''), compareVersions('version bizarre','0.10.6'), compareVersions('v1.0','0.10.6')];", cmpCtx);
+  assert.deepEqual(Array.from(cmpCtx.r), [1, 0, -1, null, null, 1], "compareVersions strict");
+  // Asset manquant : jamais « à jour », message explicite avec lien.
+  assert.ok(appJs.indexOf("n’y est pas joint") !== -1, "message si l’asset attendu est absent");
+  assert.ok(appJs.indexOf("ne JAMAIS annoncer « à jour »") !== -1, "règle : asset absent ≠ à jour");
+  // Version mobile / PWA : statut manuel avec lien Releases (can_update lu depuis /api/version).
+  assert.ok(appJs.indexOf("if (v && typeof v.can_update === \"boolean\") appCanUpdate = v.can_update;") !== -1, "can_update lu depuis /api/version");
+  assert.ok(appJs.indexOf('updateInfo.status = "manual";') !== -1, "statut manuel sans bouton Installer");
+  assert.ok(appJs.indexOf("function majIntegreeDisponible(){ return estApkAndroid() || (appCanUpdate && window.WM_STATIC !== true); }") !== -1, "mise à jour intégrée : APK avec pont ou PC Windows");
+  assert.ok(appJs.indexOf("UPDATE_LATEST_URL") !== -1 && appJs.indexOf("Ouvrir GitHub Releases") !== -1, "lien vers GitHub Releases");
+  // Erreurs toujours visibles, heure du contrôle issue de checkedAt, pas de double vérification.
+  assert.ok(appJs.indexOf("updateInfo.checkedAt = Date.now();") !== -1);
+  assert.ok(appJs.indexOf("esc(horodatage(updateInfo.checkedAt))") !== -1, "heure affichée = heure réelle du contrôle");
+  assert.ok(appJs.indexOf("if (updateCheckBusy) return;") !== -1, "une seule vérification à la fois");
+  assert.ok(appJs.indexOf('if (majApkTag && updateInfo.status === "pending") return true;') !== -1, "pas de nouvelle vérification pendant une installation d’APK en cours");
+  // Revérification : ouverture des Paramètres (TTL 60 s), retour au premier plan, appel natif.
+  assert.ok(appJs.indexOf("Date.now() - updateInfo.checkedAt > UPDATE_TTL") !== -1, "TTL de 60 s");
+  assert.ok(appJs.indexOf("window.wmVerifierMaj = function(){") !== -1, "window.wmVerifierMaj défini");
+  assert.ok(appJs.indexOf('document.addEventListener("visibilitychange", function(){ if (!document.hidden) window.wmVerifierMaj(); });') !== -1, "revérification au retour sur l’onglet");
+  assert.ok(appJs.indexOf("if (!u.url){") !== -1 && appJs.indexOf("jamais un téléchargement vide") !== -1, "installUpdate refuse une URL vide");
+  // Java : onResume → wmVerifierMaj, intégrité de l’APK, réutilisation du cache, suppression du fichier partiel.
+  assert.ok(java.indexOf("public void onResume()") !== -1, "MainActivity.onResume défini");
+  assert.ok(java.indexOf("window.wmVerifierMaj && window.wmVerifierMaj();") !== -1, "appel à window.wmVerifierMaj depuis onResume");
+  assert.ok(java.indexOf("private static boolean apkValide(File apk)") !== -1, "helper apkValide");
+  assert.ok(java.indexOf("apk.length() < 50000") !== -1 && java.indexOf("tete[0] == 'P'") !== -1 && java.indexOf("tete[2] == 3") !== -1, "contrôle taille + en-tête ZIP");
+  assert.ok(java.indexOf("total > 0 && recu != total") !== -1, "taille reçue comparée au total annoncé");
+  assert.ok(java.indexOf("cible.delete()") !== -1, "fichier partiel supprimé en cas d’exception");
+  assert.ok(java.indexOf("final File deja = fichierApk(version);") !== -1 && java.indexOf("apkValide(deja)") !== -1, "réutilisation de l’APK en cache après autorisation");
+  assert.ok(java.indexOf("new File(getCacheDir(), \"maj\")") !== -1, "dossier maj/ conservé");
+  // apply-android.js : versionCode/versionName depuis Cargo.toml, garde WM_VERSION, file_paths wm_update.
+  assert.ok(apply.indexOf('path.join(ROOT, "..", "Cargo.toml")') !== -1, "lecture de Cargo.toml");
+  assert.ok(apply.indexOf("appVersionCode") !== -1 && apply.indexOf("versionCode ") !== -1 && apply.indexOf('versionName \"') !== -1, "versionCode/versionName écrits dans build.gradle");
+  assert.ok(apply.indexOf('indexOf(\'var WM_VERSION = "\' + appVersion + \'"\')') !== -1, "garde-fou WM_VERSION embarqué = version Cargo");
+  assert.ok(apply.indexOf('chemins.indexOf("wm_update") === -1') !== -1 && apply.indexOf('indexOf("wm_update") === -1') !== -1, "file_paths.xml : wm_update réellement vérifié");
+  // Workflows : Cargo.toml/Cargo.lock (source de la version) déclenchent bien les compilations.
+  for (const [nom, yml] of [["android.yml", ymlA], ["pages.yml", ymlP]]) {
+    assert.ok(yml.indexOf('- "Cargo.toml"') !== -1 && yml.indexOf('- "Cargo.lock"') !== -1, nom + " : Cargo.toml et Cargo.lock dans paths");
+  }
+  assert.ok(ymlA.indexOf('- "assets/**"') !== -1, "android.yml : assets/** dans paths");
+});
+
+test("estimation de garde : panneau « Étapes de vie du vin » et bases des dates", async () => {
+  const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(ROOT, "web", "style.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(ROOT, "web", "app.js"), "utf8");
+
+  // 1) Fenêtre dédiée dans web/index.html.
+  assert.ok(html.indexOf('id="gardeModal" class="garde-modal" hidden role="dialog" aria-modal="true" aria-labelledby="gardeTitle"') !== -1, "fenêtre #gardeModal");
+  for (const cls of ["garde-scrim", "garde-box", "garde-box-head", "garde-box-body"]) assert.ok(html.indexOf('class="' + cls + '"') !== -1, "classe " + cls + " dans index.html");
+  assert.equal(html.split("data-garde-close").length - 1, 2, "voile + bouton de fermeture");
+  assert.ok(html.indexOf('id="gardeTitle"') !== -1 && html.indexOf('id="gardeSub"') !== -1 && html.indexOf('id="gardeBody"') !== -1, "titre, sous-titre et corps");
+  assert.ok(html.indexOf('class="garde-modal"') < html.indexOf('id="wineSheet"'), "fenêtre placée avant la feuille Options");
+
+  // 2) app.js : déclencheur dans la feuille Options, ouverture/fermeture, intégrations (scroll, Escape, retour Android).
+  assert.ok(appJs.indexOf('data-sheet-act="gardeinfo"') !== -1, "bouton d’ouverture dans Ajuster l’estimation de garde");
+  assert.ok(appJs.indexOf('if (act === "gardeinfo"){ closeWineSheet(); openGardeModal(w); return; }') !== -1, "action gardeinfo");
+  assert.ok(appJs.indexOf("function openGardeModal(w){") !== -1 && appJs.indexOf("function closeGardeModal(){") !== -1, "openGardeModal / closeGardeModal");
+  assert.ok(appJs.indexOf('"#ficheModal", "#gardeModal", "#webWineModal", "#wineSheet"') !== -1, "#gardeModal compté dans syncBodyScroll");
+  assert.ok(appJs.indexOf('{ sel: "#gardeModal", fermer: closeGardeModal }') !== -1, "#gardeModal dans retourCouches (bouton retour Android)");
+  assert.ok(appJs.indexOf('$$("#gardeModal [data-garde-close]").forEach(el => el.onclick = closeGardeModal);') !== -1, "fermeture par voile et bouton");
+  assert.ok(appJs.indexOf('const gm = $("#gardeModal"); if (ev.key === "Escape" && gm && !gm.hidden) closeGardeModal();') !== -1, "fermeture par Échap");
+  assert.ok(appJs.indexOf('gardeCurveSVG(w, "gardeinfo")') !== -1, "courbe de garde dans le panneau");
+  // Feuille Options → panneau (fermeture + ouverture dans le même geste) : l’entrée d’historique du panneau n’est
+  // poussée qu’après le popstate du retour demandé par la fermeture de la feuille (sinon le geste retour quittait la page).
+  assert.ok(appJs.indexOf("if (retourIgnorer > 0) return;") !== -1, "pas de nouvelle entrée d’historique pendant un retour en arrière en attente");
+  assert.ok(appJs.indexOf("if (retourIgnorer === 0){ try{ retourSync(); }catch(e){} }") !== -1, "pile d’historique réconciliée à l’arrivée du popstate");
+  // Calcul des étapes à partir du modèle existant.
+  assert.ok(appJs.indexOf("const rise = mm.v + (mm.a - mm.v) * 0.62;") !== -1, "matStart calculé via 62 %");
+  assert.ok(appJs.indexOf("const matStart = Math.min(mm.a, Math.max(mm.v, Math.ceil(rise)));") !== -1, "matStart borné et arrondi à l’année supérieure");
+  assert.ok(appJs.indexOf("const courant = gi.phase === s.key;") !== -1 && appJs.indexOf('class="garde-step-now">Aujourd’hui</span>') !== -1, "étape en cours surlignée");
+  assert.ok(appJs.indexOf('gi.phase === "Millésime à venir"') !== -1 && appJs.indexOf("Les étapes seront franchies à partir de") !== -1, "cas millésime à venir");
+  // 3) Contenus : les cinq étapes et les bases des dates.
+  for (const txt of ["Millésime", "Jeunesse", "Maturation", "Apogée", "Déclin", "Sur quoi se basent ces dates ?", "Comment la courbe est dessinée", "Estimation indicative"]) {
+    assert.ok(appJs.indexOf(txt) !== -1, "texte présent : " + txt);
+  }
+  for (const txt of ["À boire jeune (apogée +0 an, fin +2 ans)", "Léger (+1 / +2)", "Moyen (+2 / +5)", "Garde (+4 / +10)", "Grand cru (+8 / +20)", "42 %", "30 %", "62 %", "100 %", "93 %", "45 %", "Ajout rapide depuis l’onglet Déguster", "L’origine de la date (profil ou saisie manuelle) n’est pas conservée", "la région, le cépage, l’appellation"]) {
+    assert.ok(appJs.indexOf(txt) !== -1, "base documentée : " + txt);
+  }
+  assert.equal(appJs.indexOf(String.fromCharCode(96)), -1, "aucun backtick dans app.js");
+
+  // 4) CSS : fenêtre au-dessus des autres, zones de sécurité, étape en cours, bouton dans la feuille.
+  const regle = (sel, depuis) => { const i = css.indexOf(sel, depuis || 0); assert.ok(i !== -1, "règle CSS introuvable : " + sel); return css.slice(i, css.indexOf("}", i)); };
+  const gm = regle(".garde-modal{");
+  assert.ok(gm.indexOf("z-index:88") !== -1, "fenêtre au-dessus de la fiche technique (86) et de la feuille Options");
+  assert.ok(gm.indexOf("padding:calc(18px + var(--safe-top)) calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left))") !== -1, "quatre zones de sécurité");
+  assert.ok(regle(".garde-box{").indexOf("max-height:calc(100vh - 36px - var(--safe-top) - var(--safe-bottom))") !== -1, "hauteur réduite des zones de sécurité");
+  assert.ok(css.indexOf(".garde-modal{align-items:flex-start;padding:calc(10px + var(--safe-top)) calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left))}") !== -1, "fenêtre mobile : quatre zones");
+  assert.ok(css.indexOf(".garde-box{max-height:calc(100vh - 20px - var(--safe-top) - var(--safe-bottom));overflow:auto;padding:14px 14px 12px}") !== -1, "fenêtre mobile : hauteur réduite");
+  for (const sel of [".garde-step.now{", ".garde-step-now{", ".garde-info-btn{", ".garde-basis{", ".garde-warn{"]) assert.ok(css.indexOf(sel) !== -1, "style présent : " + sel);
 });
 
 // ---------------------------------------------------------------------------

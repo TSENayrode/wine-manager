@@ -9,6 +9,9 @@ on:
       - "mobile/**"
       - "wm-tools/build-mobile.js"
       - "capacitor/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "assets/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 

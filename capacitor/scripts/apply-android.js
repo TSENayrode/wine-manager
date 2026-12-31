@@ -160,7 +160,7 @@ if (!fs.existsSync(filePathsPath)) {
   fs.writeFileSync(filePathsPath, chemins, "utf8");
 } else {
   const chemins = fs.readFileSync(filePathsPath, "utf8");
-  if (chemins.indexOf("<cache-path") === -1) {
+  if (chemins.indexOf("wm_update") === -1) {
     if (chemins.indexOf("</paths>") === -1) stop("res/xml/file_paths.xml sans balise </paths>");
     fs.writeFileSync(filePathsPath, chemins.replace("</paths>", '    <cache-path name="wm_update" path="maj/" />\n</paths>'), "utf8");
   }
@@ -168,7 +168,7 @@ if (!fs.existsSync(filePathsPath)) {
 const manifestFinal = fs.readFileSync(manifestPath, "utf8");
 if (manifestFinal.indexOf("REQUEST_INSTALL_PACKAGES") === -1) stop("permission REQUEST_INSTALL_PACKAGES absente du manifeste");
 if (manifestFinal.indexOf("androidx.core.content.FileProvider") === -1) stop("FileProvider absent du manifeste");
-if (!fs.existsSync(filePathsPath) || fs.readFileSync(filePathsPath, "utf8").indexOf("<cache-path") === -1) stop("res/xml/file_paths.xml sans cache-path");
+if (!fs.existsSync(filePathsPath) || fs.readFileSync(filePathsPath, "utf8").indexOf("wm_update") === -1) stop("res/xml/file_paths.xml sans cache-path wm_update");
 console.log("Manifeste : permission REQUEST_INSTALL_PACKAGES, FileProvider " + appId + ".fileprovider, res/xml/file_paths.xml (cache maj/).");
 
 // 7) Signature fixe : la même clé pour toutes les versions, sinon Android refuse la mise à jour par-dessus.
@@ -199,10 +199,35 @@ if (gradle.indexOf("wm-update.p12") === -1) {
   gradle = gradle.slice(0, pos) + signature + gradle.slice(pos);
   fs.writeFileSync(gradlePath, gradle, "utf8");
 }
+if (fs.readFileSync(gradlePath, "utf8").indexOf('storeFile file("wm-update.p12")') === -1) stop("signingConfigs wm-update.p12 absent de build.gradle");
+
+// 7 bis) Version de l’application : versionCode / versionName lus dans Cargo.toml (APK identifiable et mise à jour propre).
+const cargoPath = path.join(ROOT, "..", "Cargo.toml");
+if (!fs.existsSync(cargoPath)) stop("Cargo.toml introuvable : " + cargoPath);
+const cargoSrc = fs.readFileSync(cargoPath, "utf8");
+const cargoPkg = cargoSrc.match(/\[package\]([\s\S]*?)(?:\n\[|$)/);
+const cargoVer = cargoPkg && cargoPkg[1].match(/^\s*version\s*=\s*"([^"]+)"/m);
+if (!cargoVer) stop("version introuvable dans Cargo.toml");
+const appVersion = cargoVer[1].trim();
+if (!/^\d+\.\d+\.\d+$/.test(appVersion)) stop("version Cargo.toml inattendue (x.y.z attendu) : " + appVersion);
+const vNums = appVersion.split(".");
+const appVersionCode = Number(vNums[0]) * 10000 + Number(vNums[1]) * 100 + Number(vNums[2]);
+let gradleVer = fs.readFileSync(gradlePath, "utf8");
+if (!/versionCode\s+\d+/.test(gradleVer)) stop("versionCode introuvable dans android/app/build.gradle");
+if (!/versionName\s+"[^"]*"/.test(gradleVer)) stop("versionName introuvable dans android/app/build.gradle");
+gradleVer = gradleVer.replace(/versionCode\s+\d+/, "versionCode " + appVersionCode).replace(/versionName\s+"[^"]*"/, 'versionName "' + appVersion + '"');
+fs.writeFileSync(gradlePath, gradleVer, "utf8");
 const gradleFinal = fs.readFileSync(gradlePath, "utf8");
 if (gradleFinal.indexOf('storeFile file("wm-update.p12")') === -1) stop("signingConfigs wm-update.p12 absent de build.gradle");
 if (!/keyAlias "wm-update"/.test(gradleFinal)) stop("keyAlias wm-update absent de build.gradle");
+if (gradleFinal.indexOf("versionCode " + appVersionCode) === -1) stop("versionCode " + appVersionCode + " absent de build.gradle");
+if (gradleFinal.indexOf('versionName "' + appVersion + '"') === -1) stop("versionName " + appVersion + " absent de build.gradle");
+// Garde-fou : la page embarquée (www copié dans android/app/src/main/assets/public) doit porter la même version que Cargo.toml.
+const wmStaticPath = path.join(ROOT, "android", "app", "src", "main", "assets", "public", "wm-static.js");
+if (!fs.existsSync(wmStaticPath)) stop("wm-static.js embarqué introuvable : " + wmStaticPath);
+if (fs.readFileSync(wmStaticPath, "utf8").indexOf('var WM_VERSION = "' + appVersion + '"') === -1) stop("wm-static.js embarqué ne porte pas la version " + appVersion + " (relancez build-mobile.js puis prepare-web.js)");
 console.log("Signature : clé fixe signing/wm-update.p12 copiée dans android/app/, signingConfigs.debug réglée (alias wm-update).");
+console.log("Version : " + appVersion + " → versionCode " + appVersionCode + ", versionName \"" + appVersion + "\" (wm-static.js embarqué conforme).");
 
 // 8) Zones de sécurité Android : barres système bordeaux (même couleur que le theme-color de la PWA) et fond de fenêtre assorti.
 //    Avec « android.adjustMarginsForEdgeToEdge = auto » (capacitor.config.json), Android 15+ applique des marges natives à la WebView
