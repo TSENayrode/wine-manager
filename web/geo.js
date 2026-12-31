@@ -218,6 +218,11 @@
     return "country";
   }
 
+  // Remet la carte et les listes en haut (ouverture, changement de niveau) : sur mobile, .origin-body est la zone qui défile.
+  function resetOriginScroll(){
+    const m = document.getElementById("originModal"); if (!m) return;
+    [".origin-body", ".origin-side", ".origin-map"].forEach(function(sel){ const el = m.querySelector(sel); if (el) el.scrollTop = 0; });
+  }
   function openOrigin(origin, opts){
     opts = opts || {};
     const o = resolveOrigin(origin || {});
@@ -232,6 +237,7 @@
     const m = document.getElementById("originModal"); if (!m) return;
     m.hidden = false; MAP_STATE.open = true;
     document.body.classList.add("no-scroll");
+    resetOriginScroll();
     renderOrigin();
     const c = m.querySelector(".origin-close"); if (c) c.focus();
   }
@@ -251,6 +257,7 @@
     else if (level === "region"){
       MAP_STATE.level = "region"; MAP_STATE.regionId = regionId || MAP_STATE.regionId || (isWineFocus() ? MAP_STATE.wineRegionId : "") || MAP_STATE.regionId; MAP_STATE.zone = zone || "";
     }
+    resetOriginScroll();
     renderOrigin();
   }
   // Quitte le focus « vin » pour explorer toutes les zones du pays
@@ -258,6 +265,7 @@
     if (!MAP_STATE.wineMode) return;
     MAP_STATE.explore = true; MAP_STATE.regionId = ""; MAP_STATE.zone = ""; MAP_STATE.adminId = "";
     MAP_STATE.level = MAP_STATE.countryId ? "country" : "world";
+    resetOriginScroll();
     renderOrigin();
   }
   // Revient sur la zone / l'AOC du vin
@@ -266,6 +274,7 @@
     MAP_STATE.explore = false; MAP_STATE.aoc = MAP_STATE.wineAoc; MAP_STATE.zone = ""; MAP_STATE.adminId = "";
     MAP_STATE.regionId = MAP_STATE.wineRegionId || "";
     MAP_STATE.level = wineLevel();
+    resetOriginScroll();
     renderOrigin();
   }
   // Exploration : sélectionne une zone (unité admin-1) ; un second clic la désélectionne

@@ -1234,6 +1234,18 @@ test("zones de sécurité mobiles : encoche, heure, batterie et barre de gestes 
   assert.ok(css.indexOf(".fiche-modal{align-items:flex-start;padding:calc(10px + var(--safe-top)) calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left))}") !== -1, "fenêtre Fiche technique mobile : quatre zones");
   assert.ok(css.indexOf(".fiche-box{max-height:calc(100vh - 20px - var(--safe-top) - var(--safe-bottom));overflow:auto;padding:14px 14px 12px}") !== -1, "fenêtre Fiche technique mobile : hauteur réduite");
   assert.ok(css.indexOf(".origin-box{width:100%;max-height:none;height:100%;border-radius:0;border:0;padding:calc(12px + var(--safe-top)) calc(14px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(14px + var(--safe-left))}") !== -1, "carte d’origine plein écran : quatre zones");
+  // Carte d’origine sur mobile : le pied (mention, bouton Choisir, crédit des fonds de carte ©) est fixe HORS zone de défilement ;
+  // seule la zone carte + listes défile. Avant, le pied collant recouvrait les pays, régions et AOC et disparaissait au défilement.
+  const geoJs = fs.readFileSync(path.join(ROOT, "web", "geo.js"), "utf8");
+  const iBlocCarte = css.indexOf("/* Carte d’origine sur mobile : plein écran, carte compacte, listes tactiles */");
+  assert.ok(iBlocCarte !== -1, "carte d’origine mobile : bloc CSS dédié présent");
+  const blocCarte = css.slice(iBlocCarte, css.indexOf("/* Carte d’un pays", iBlocCarte));
+  assert.ok(blocCarte.indexOf(".origin-box{overflow:hidden}") !== -1, "carte d’origine mobile : la fenêtre entière ne défile plus");
+  assert.ok(blocCarte.indexOf(".origin-body{flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:2px}") !== -1, "carte d’origine mobile : seule la zone carte + listes défile");
+  assert.ok(blocCarte.indexOf(".origin-foot{position:static;flex:0 0 auto;background:var(--card2);margin-top:8px;padding:8px 0 0}") !== -1, "carte d’origine mobile : pied (bouton Choisir + crédit) hors recouvrement");
+  assert.ok(blocCarte.indexOf("position:sticky") === -1, "carte d’origine mobile : plus de pied collant qui masque les listes");
+  assert.ok(geoJs.indexOf("function resetOriginScroll(){") !== -1 && (geoJs.match(/resetOriginScroll\(\);/g) || []).length === 4, "carte d’origine : défilement remis en haut à l’ouverture et à chaque changement de niveau");
+  assert.ok(geoJs.indexOf('[".origin-body", ".origin-side", ".origin-map"]') !== -1, "carte d’origine : les trois zones de défilement réinitialisées");
   assert.ok(regle(".ws-box{").indexOf("padding:6px calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left))") !== -1, "feuille Options du vin : safe right/bottom/left");
   assert.ok(regle(".tour-card{").indexOf("max-height:calc(100vh - 24px - var(--safe-top) - var(--safe-bottom))") !== -1, "visite guidée : hauteur réduite des zones de sécurité");
   const panneau = regle(".cell-action{");

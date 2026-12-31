@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.6)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.7)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -103,6 +103,19 @@ Wine Manager existe aussi en **application Android installable (APK)**, construi
 - **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.10.7 — Carte d’origine sur mobile : les listes ne sont plus recouvertes
+
+### 🗺️ Affichage mobile corrigé
+- **Cause** : sur téléphone, la carte d’origine faisait défiler toute la fenêtre ; le pied placé en `sticky` en bas (mention d’aide, bouton « Choisir », crédit des fonds de carte « © Simplemaps.com — Natural Earth ») restait figé dans le premier écran et passait **au-dessus** des listes de pays, de régions et d’AOC, puis disparaissait dès qu’on faisait défiler.
+- **Correctif** : sur mobile (≤ 820 px), l’en-tête, le fil d’Ariane et le pied restent fixes ; seule la zone carte + listes défile, avec un défilement interne et un fond opaque sous le pied. Le crédit et le bouton « Choisir » ne recouvrent plus aucune ligne, et le bouton reste toujours à portée de pouce.
+- **Défilement remis en haut** à l’ouverture de la carte et à chaque changement de niveau (monde → pays → région), pour ne pas ouvrir une nouvelle liste au milieu.
+- **Bureau inchangé** : grille carte + panneau latéral défilant, pied en bas de la fenêtre.
+- **Navigateur (PWA)** : même correctif (le CSS et `geo.js` sont partagés).
+
+### ✅ Tests
+- Nouveaux contrôles statiques dans `wm-tools/test-static.js` (structure mobile : fenêtre sans défilement global, zone centrale défilante, pied hors recouvrement, remise en haut du défilement).
+- Chrome headless 390×844, 360×640 et 1280×800 : pied fixe mesuré avant/après défilement, aucune ligne atteinte sous le pied, bouton « Choisir » cliquable (choix France), console vide.
 
 ## Nouveautés v0.10.6 — Mises à jour réparées (APK) et panneau « Étapes de vie du vin »
 

@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "wine-manager"
-version = "0.10.6"
+version = "0.10.7"
 dependencies = [
  "chrono",
  "serde",
