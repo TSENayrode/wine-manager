@@ -791,7 +791,10 @@
       const curRg = MAP_STATE.regionId ? idx.regionByKey[MAP_STATE.countryId + ":" + MAP_STATE.regionId] : null;
       let nm = MAP_STATE.aoc || (curRg && curRg.name) || (curCo && curCo.name) || "";
       if (isWineFocus()) nm = (curRg && curRg.name) || (curCo && curCo.name) || "";
-      t.textContent = nm ? "🌍 Origine — " + nm : "🌍 Origine du vin";
+      // Exploration libre (ouverte sans vin ni choix en cours) : la fenêtre s’appelle « Carte du monde »
+      const libre = !MAP_STATE.wineMode && !MAP_STATE.onPick && !MAP_STATE.wineName;
+      t.textContent = nm ? "🌍 " + (libre ? "Carte" : "Origine") + " — " + nm : (libre ? "🌍 Carte du monde" : "🌍 Origine du vin");
+      const kick = m.querySelector(".origin-kicker"); if (kick) kick.textContent = libre ? "🌍 Carte du monde" : "🌍 Carte d’origine";
     }
     const vn = document.getElementById("originWine");
     if (vn) vn.textContent = MAP_STATE.wineName ? "🍷 " + MAP_STATE.wineName + (MAP_STATE.wineAoc ? " · " + MAP_STATE.wineAoc : "") : "";

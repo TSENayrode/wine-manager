@@ -1386,6 +1386,49 @@ test("estimation de garde : panneau « Étapes de vie du vin » et bases des dat
   for (const sel of [".garde-step.now{", ".garde-step-now{", ".garde-info-btn{", ".garde-basis{", ".garde-warn{"]) assert.ok(css.indexOf(sel) !== -1, "style présent : " + sel);
 });
 
+test("carte du monde : accès direct sans vin (menu latéral, navigation basse, exploration libre)", async () => {
+  const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(ROOT, "web", "style.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(ROOT, "web", "app.js"), "utf8");
+  const geoJs = fs.readFileSync(path.join(ROOT, "web", "geo.js"), "utf8");
+
+  // 1) Entrée « Carte du monde » dans le menu latéral (bureau + tiroir mobile), sans data-tab (ce n’est pas un onglet).
+  const iNav = html.indexOf('<nav class="nav" id="mainNav">');
+  const fNav = html.indexOf("</nav>", iNav);
+  assert.ok(iNav !== -1 && fNav > iNav, "menu latéral #mainNav présent");
+  const navHtml = html.slice(iNav, fNav);
+  const boutonCarte = '<button type="button" class="nav-btn" id="navWorldMap"><span class="nav-icon">🌍</span> Carte du monde</button>';
+  assert.ok(navHtml.indexOf(boutonCarte) !== -1, "entrée « Carte du monde » dans #mainNav");
+  assert.equal(navHtml.split("navWorldMap").length - 1, 1, "une seule entrée Carte du monde dans le menu latéral");
+  assert.ok(navHtml.indexOf('data-tab=') >= 0 && navHtml.indexOf(boutonCarte) > navHtml.indexOf('data-tab="plan"') && navHtml.indexOf(boutonCarte) < navHtml.indexOf('data-tab="add"'), "entrée placée entre Plan de cave et Ajouter un vin");
+  assert.equal(boutonCarte.indexOf("data-tab"), -1, "pas de data-tab : setTab ne l’active jamais et ne le confond pas avec un onglet");
+
+  // 2) Bouton « Carte » dans la navigation basse mobile (un seul geste depuis n’importe quel onglet).
+  const iMnav = html.indexOf('<nav class="mobile-nav" id="mobileNav"');
+  assert.ok(iMnav !== -1 && html.indexOf('<button type="button" class="mnav-btn" id="mnavMap"><span class="mnav-ico" aria-hidden="true">🌍</span><small>Carte</small></button>', iMnav) !== -1 && html.indexOf('id="mnavMap"') < html.indexOf('id="mnavMore"'), "bouton Carte dans la navigation basse, avant « Plus »");
+  assert.ok(css.indexOf(".mobile-nav{display:grid;grid-template-columns:repeat(6,1fr);") !== -1, "navigation basse : 6 colonnes (5 onglets + Carte)");
+
+  // 3) app.js : ouverture de la carte en exploration libre (sans vin, sans changement d’onglet).
+  const fn = appJs.slice(appJs.indexOf("function openWorldMap(){"), appJs.indexOf("function renderAll(){"));
+  assert.ok(fn.indexOf("setSidebarOpen(false);") !== -1, "openWorldMap referme le tiroir mobile");
+  assert.ok(fn.indexOf("Geo.openOrigin({}, {})") !== -1, "openWorldMap ouvre la carte sans origine ni sélection (mode exploration libre)");
+  assert.ok(appJs.indexOf('const navMap = $("#navWorldMap"); if (navMap) navMap.onclick = openWorldMap;') !== -1, "clic sur l’entrée du menu latéral → openWorldMap");
+  assert.ok(appJs.indexOf('const mnavMap = $("#mnavMap"); if (mnavMap) mnavMap.onclick = openWorldMap;') !== -1, "clic sur le bouton Carte mobile → openWorldMap");
+  assert.ok(appJs.indexOf('$$(".nav-btn[data-tab]").forEach(b=> b.onclick = ()=> setTab(b.dataset.tab));') !== -1, "seuls les boutons à data-tab appellent setTab (jamais setTab(undefined))");
+  assert.ok(appJs.indexOf('$$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));') !== -1, "setTab n’active que l’onglet correspondant");
+
+  // 4) geo.js : en exploration libre, la fenêtre s’appelle « Carte du monde » (et non « Origine du vin »).
+  assert.ok(geoJs.indexOf("const libre = !MAP_STATE.wineMode && !MAP_STATE.onPick && !MAP_STATE.wineName;") !== -1, "détection de l’exploration libre (ni vin, ni choix, ni nom de vin)");
+  assert.ok(geoJs.indexOf('t.textContent = nm ? "🌍 " + (libre ? "Carte" : "Origine") + " — " + nm : (libre ? "🌍 Carte du monde" : "🌍 Origine du vin");') !== -1, "titre « Carte du monde » / « Carte — pays » en exploration libre, « Origine » sinon");
+  assert.ok(geoJs.indexOf('kick.textContent = libre ? "🌍 Carte du monde" : "🌍 Carte d’origine";') !== -1, "surtitre adapté en exploration libre");
+  assert.equal(geoJs.indexOf(String.fromCharCode(96)), -1, "aucun backtick dans geo.js");
+
+  // 5) Bureau : le fil d’Ariane n’est plus écrasé quand la liste des pays est longue (en-tête, fil d’Ariane et grille ne se compriment plus au détriment du fil d’Ariane).
+  assert.ok(css.indexOf(".origin-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex:0 0 auto}") !== -1, "carte d’origine (bureau) : en-tête non compressible");
+  assert.ok(css.indexOf(".origin-crumbs{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;min-width:0;max-width:100%;margin:10px 0;padding-bottom:2px;flex:0 0 auto}") !== -1, "carte d’origine (bureau) : fil d’Ariane non compressible");
+  assert.ok(css.indexOf(".origin-body{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:16px;min-height:0;flex:1 1 auto;overflow:hidden}") !== -1, "carte d’origine (bureau) : la grille carte + listes absorbe la hauteur");
+});
+
 // ---------------------------------------------------------------------------
 // Exécution
 // ---------------------------------------------------------------------------

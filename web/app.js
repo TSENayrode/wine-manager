@@ -223,6 +223,11 @@ function setSidebarOpen(open){
   const sb = $("#sidebar"); if (sb) sb.classList.toggle("open", !!open);
   const sc = $("#sideScrim"); if (sc) sc.hidden = !open;
 }
+// Ouvre la carte du monde en exploration libre, sans passer par un vin (entrées « Carte du monde » / « Carte »)
+function openWorldMap(){
+  setSidebarOpen(false);
+  if (window.Geo && Geo.openOrigin) Geo.openOrigin({}, {});
+}
 function renderAll(){
   renderSidebarStats(); renderHome(); renderStock(); renderTastingSheet(); renderTastingHistory(); renderPlan(); updateOverall(); renderSettings();
 }
@@ -3726,10 +3731,13 @@ function webOpenInForm(){
 }
 document.addEventListener("DOMContentLoaded", ()=>{
   bindGoto();
-  $$(".nav-btn").forEach(b=> b.onclick = ()=> setTab(b.dataset.tab));
+  $$(".nav-btn[data-tab]").forEach(b=> b.onclick = ()=> setTab(b.dataset.tab));
+  // Entrée « Carte du monde » (tiroir) : ouvre la carte sans vin, sans changer d’onglet
+  const navMap = $("#navWorldMap"); if (navMap) navMap.onclick = openWorldMap;
   const mb = $("#menuBtn"); if (mb) mb.onclick = ()=> setSidebarOpen(!$("#sidebar").classList.contains("open"));
-  // --- Navigation basse (mobile) : onglets + bouton « Plus » (tiroir) + voile ---
+  // --- Navigation basse (mobile) : onglets + bouton Carte + bouton « Plus » (tiroir) + voile ---
   $$(".mnav-btn[data-tab]").forEach(b => b.onclick = ()=> setTab(b.dataset.tab));
+  const mnavMap = $("#mnavMap"); if (mnavMap) mnavMap.onclick = openWorldMap;
   const mm = $("#mnavMore"); if (mm) mm.onclick = ()=> setSidebarOpen(true);
   const scrim = $("#sideScrim"); if (scrim) scrim.onclick = ()=> setSidebarOpen(false);
   bindWineSheet();

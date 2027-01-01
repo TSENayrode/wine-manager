@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.7)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.8)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -97,12 +97,26 @@ Wine Manager existe aussi en **application Android installable (APK)**, construi
 - **＋ Ajout de vin** : presets de garde (jeune, moyen, garde, grand cru) + ajustement manuel, et champs facultatifs **lieu d'achat** / **date du dernier achat**
 - **📈 Courbe de garde éditable** : dans la feuille « Options du vin », la courbe de garde (jeunesse, maturation, apogée, déclin) est tracée à partir du millésime, du début d'apogée et de la fin de garde ; un repère « Aujourd'hui » situe le vin, et « ✏️ Ajuster l'estimation de garde » permet de modifier ces années directement (la courbe et le statut du vin se mettent à jour). Un bouton **« 📖 Étapes de vie du vin — sur quoi se basent ces dates ? »** ouvre un panneau qui détaille les cinq étapes (millésime, jeunesse, maturation, apogée, déclin), la courbe et les sources des dates : trois repères de la fiche, profil de garde choisi à l’ajout, ajout rapide depuis Déguster, valeurs par défaut, ajustements manuels ; la région, le cépage et l’appellation ne modifient pas l’estimation
 - **🏷️ Étagères nommées et typées** : nom modifiable et **type de vins** facultatif (Rouges, Blancs, Rosés, Oranges, Pétillants, Mixtes, Champagnes ou texte libre) affichés sur l'étagère dans les deux vues du plan, avec les couleurs réellement rangées (voir ci-dessous)
-- **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** en SVG fondée sur les vraies zones administratives (Simplemaps / Natural Earth) recentrée sur la région du vin, exploration libre par zone puis par pastille, et appellations personnalisées (voir ci-dessous)
+- **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** en SVG fondée sur les vraies zones administratives (Simplemaps / Natural Earth) recentrée sur la région du vin, exploration libre par zone puis par pastille, **section « Carte du monde »** accessible sans passer par un vin (menu latéral sur ordinateur, bouton « Carte » de la barre basse sur mobile) pour explorer tous les pays, régions et AOC, et appellations personnalisées (voir ci-dessous)
 - **📱 Mobile** : navigation basse, vignettes de stock cliquables → feuille d'options du vin, filtres repliables, carte d'origine plein écran (voir ci-dessous)
 - **🌐 Import depuis le web** : depuis « Ajouter un vin », recherche par nom ou adresse d'une page produit → **aperçu éditable** → ajout à la cave ou ouverture dans le formulaire (voir ci-dessous)
 - **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.10.8 — Section « Carte du monde » accessible sans vin
+
+### 🌍 Nouvelle section Carte
+- **Ordinateur** : nouvelle entrée **🌍 Carte du monde** dans le menu latéral (entre « Plan de cave » et « Ajouter un vin ») : elle ouvre directement la carte du monde, sans passer par un vin ni changer d’onglet.
+- **Mobile** : nouveau bouton **🌍 Carte** dans la barre de navigation basse (désormais 6 boutons) et même entrée dans le tiroir « ☰ Plus ».
+- **Exploration libre** : la fenêtre s’appelle « Carte du monde » et permet de parcourir monde → pays → zone → région → AOC (carte cliquable + listes), sans bouton « Choisir » ; fermeture par ✕, voile, touche Échap ou bouton retour Android.
+- **Affichage** : le défilement repart en haut à chaque changement de niveau ; sur mobile, l’en-tête, le fil d’Ariane et le pied restent fixes (correctif v0.10.7 conservé).
+- **Correctif bureau** : quand la liste des pays était longue, le fil d’Ariane de la carte d’origine était écrasé sur quelques pixels ; il reste désormais entièrement visible.
+- **Navigateur (PWA) et APK** : même fonctionnalité (CSS, `geo.js` et `app.js` partagés).
+
+### ✅ Tests
+- Nouveau scénario statique dans `wm-tools/test-static.js` (27 scénarios) : entrées du menu et de la barre basse, absence de `data-tab`, ouverture en exploration libre, titre « Carte du monde », règles CSS.
+- Chrome headless 390×844, 360×640 et 1280×800 : ouverture depuis le menu, le bouton « Carte » et le tiroir « Plus », parcours monde → France → Champagne → AOC, fermeture par Échap / ✕ / voile, console vide.
 
 ## Nouveautés v0.10.7 — Carte d’origine sur mobile : les listes ne sont plus recouvertes
 
