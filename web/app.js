@@ -1,5 +1,5 @@
 // Wine Manager — frontend (HTML/CSS pur, backend Rust tiny_http)
-let state = { wines: [], tastings: [], plan: null, year: 2026, today: "" };
+let state = { wines: [], tastings: [], plan: null, year: 2026, today: "", temp_cellars: [] };
 let currentTab = "home";
 let editingId = null;
 // Dégustation : fiche en cours (vin choisi), profil (branches), photo en attente, historique groupé par vin
@@ -207,6 +207,7 @@ function setTab(tab){
     stock: ["Stock & rappels", "Vos vins en stock, et ceux qui sont épuisés (déjà goûtés)"],
     tasting: ["Dégustation", "Œil, nez, bouche sur 20 — fiches rangées par vin"],
     plan: ["Plan de cave", "Retrouvez chaque vin dans votre casier"],
+    temp: ["Cave temporaire", "Créez une cave éphémère, partagez-la par lien ou QR code et gérez-la à plusieurs"],
     add: [editingId ? "Modifier un vin" : "Ajouter un vin", "Fiche complète + estimation de garde"],
     settings: ["Paramètres", "Thème visuel et mises à jour de l’application"],
   };
@@ -230,6 +231,7 @@ function openWorldMap(){
 }
 function renderAll(){
   renderSidebarStats(); renderHome(); renderStock(); renderTastingSheet(); renderTastingHistory(); renderPlan(); updateOverall(); renderSettings();
+  if (window.Temp && Temp.render) Temp.render();
 }
 function renderSidebarStats(){
   const bottles = state.wines.reduce((a,w)=>a+w.quantity,0);
@@ -1308,7 +1310,7 @@ function closeWishModal(){
 }
 // Bloque le défilement de la page tant qu'une fenêtre (modale) est ouverte
 function syncBodyScroll(){
-  const open = ["#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#photoLightbox", "#tour", "#originModal", "#ficheModal", "#gardeModal", "#webWineModal", "#wineSheet"].some(sel => { const el = $(sel); return el && !el.hidden; });
+  const open = ["#wishModal", "#notesModal", "#rebuyModal", "#tastePicker", "#photoLightbox", "#tour", "#originModal", "#ficheModal", "#gardeModal", "#webWineModal", "#wineSheet", "#tempModal"].some(sel => { const el = $(sel); return el && !el.hidden; });
   document.body.classList.toggle("no-scroll", open);
 }
 // ================= Fenêtre « Notes de dégustation » (accès depuis le Stock) =================
@@ -3992,6 +3994,7 @@ document.addEventListener("DOMContentLoaded", ()=>{
   };
   resetForm();
   bindPlanButtons();
+  if (window.Temp && Temp.init) Temp.init();
   // --- Fenêtre « Selon mes envies » ---
   const wm = $("#wishModal");
   if (wm){
@@ -4037,8 +4040,8 @@ document.addEventListener("DOMContentLoaded", ()=>{
   const uib = $("#updateInstallBtn"); if (uib) uib.onclick = ()=> installUpdate();
   loadVersion().then(()=>{ checkForUpdates(false, true); });
   const initialTab = (location.hash || "").replace("#", "");
-  if (["home","stock","tasting","plan","add","settings"].includes(initialTab)) setTab(initialTab);
-  loadState();
+  if (["home","stock","tasting","plan","temp","add","settings"].includes(initialTab)) setTab(initialTab);
+  loadState().then(()=>{ if (window.Temp && Temp.checkHash) Temp.checkHash(); });
   // Visite guidée : liée au menu et aux Paramètres, proposée une seule fois au premier lancement
   initTour();
   maybeAutoStartTour();
@@ -4244,6 +4247,7 @@ function retourCouches(){
     { sel: "#ficheModal", fermer: closeFicheModal },
     { sel: "#gardeModal", fermer: closeGardeModal },
     { sel: "#originModal", fermer: function(){ if (window.Geo && Geo.closeOrigin) Geo.closeOrigin(); } },
+    { sel: "#tempModal", fermer: function(){ if (window.Temp && Temp.closeModal) Temp.closeModal(); } },
     { sel: "#photoLightbox", fermer: closeLightbox },
     { sel: "#wishModal", fermer: closeWishModal },
     { sel: "#notesModal", fermer: closeNotesModal },

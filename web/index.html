@@ -29,6 +29,7 @@
       <button data-tab="stock" class="nav-btn"><span class="nav-icon">🍾</span> Stock <span class="nav-badge" id="stockBadge" hidden>0</span></button>
       <button data-tab="tasting" class="nav-btn"><span class="nav-icon">👃</span> Déguster</button>
       <button data-tab="plan" class="nav-btn"><span class="nav-icon">🗺️</span> Plan de cave</button>
+      <button data-tab="temp" class="nav-btn"><span class="nav-icon">🧳</span> Cave temporaire <span class="nav-badge" id="tempBadge" hidden>0</span></button>
       <button type="button" class="nav-btn" id="navWorldMap"><span class="nav-icon">🌍</span> Carte du monde</button>
       <button data-tab="add" class="nav-btn"><span class="nav-icon">＋</span> Ajouter un vin</button>
       <button data-tab="settings" class="nav-btn"><span class="nav-icon">⚙️</span> Paramètres <span class="nav-badge nav-badge-update" id="navUpdateBadge" hidden>MAJ</span></button>
@@ -376,6 +377,21 @@
       </div>
       <div id="planAction" class="cell-action" role="region" aria-label="Rangement des cases sélectionnées" hidden></div>
     </section>
+    <!-- CAVE TEMPORAIRE : stock indépendant, partage par lien ou QR code, gestion à plusieurs -->
+    <section id="tab-temp" class="tab">
+      <div class="card temp-hero">
+        <div class="temp-hero-txt">
+          <span class="temp-hero-kicker">🧳 Cave éphémère</span>
+          <h3>Une cave à part, à gérer à plusieurs</h3>
+          <p class="hint">Pour des vacances, un événement ou un séjour (ex. « Vacances été 2027 ») : créez une cave temporaire, ajoutez-y des vins sans toucher à votre cave principale, puis partagez-la par lien ou QR code aux personnes qui la gèrent avec vous. À la fin, reversez tout ou partie du stock restant dans votre cave principale, ou supprimez-la simplement.</p>
+        </div>
+        <div class="temp-hero-actions">
+          <button type="button" class="btn btn-primary" id="tempNewBtn" data-temp-act="new">➕ Nouvelle cave temporaire</button>
+          <button type="button" class="btn btn-ghost" id="tempImportBtn" data-temp-act="import">📥 Importer un partage</button>
+        </div>
+      </div>
+      <div id="tempRoot"></div>
+    </section>
     <!-- ADD -->
     <section id="tab-add" class="tab">
       <div class="card import-card" id="importCard">
@@ -695,6 +711,22 @@
   </div>
 </div>
 
+<!-- Fenêtre « Cave temporaire » : création, renommage, ajout, partage (lien + QR), import, fin de cave -->
+<div id="tempModal" class="temp-modal" hidden role="dialog" aria-modal="true" aria-labelledby="tempModalTitle">
+  <div class="temp-scrim" data-temp-close></div>
+  <div class="temp-box">
+    <div class="temp-box-head">
+      <div class="temp-box-head-txt">
+        <span class="temp-box-kicker" id="tempModalKicker">🧳 Cave temporaire</span>
+        <h3 id="tempModalTitle">Cave temporaire</h3>
+        <div id="tempModalSub" class="temp-box-sub"></div>
+      </div>
+      <button type="button" class="temp-close" data-temp-close aria-label="Fermer la fenêtre">✕</button>
+    </div>
+    <div id="tempModalBody" class="temp-box-body"></div>
+  </div>
+</div>
+
 <!-- Feuille « options du vin » (mobile) : la vignette du stock ouvre ce panneau -->
 <div id="wineSheet" class="wine-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="wsTitle">
   <div class="ws-scrim" data-sheet-act="close"></div>
@@ -737,6 +769,8 @@
 <script src="/geo-maps.js"></script>
 <script src="/geo.js"></script>
 <script src="/fiche.js"></script>
+<script src="/qr.js"></script>
+<script src="/temp.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -134,7 +134,7 @@ test("état initial vide (plan par défaut, sans données de démo) et routage s
 
   const st = await get(ctx, BASE + "/api/state");
   assertJsonOk(st, "state");
-  assert.deepEqual(st.json, { wines: [], tastings: [], plan: PLAN_EMPTY, custom_aocs: [], year: currentYear(), today: localToday() });
+  assert.deepEqual(st.json, { wines: [], tastings: [], plan: PLAN_EMPTY, custom_aocs: [], temp_cellars: [], year: currentYear(), today: localToday() });
   assert.equal(storage.getItem(DATA_KEY), null, "aucune donnée ne doit être écrite avant la première mutation");
 
   assert.deepEqual((await get(ctx, "/api/wines")).json, []);
@@ -1427,6 +1427,452 @@ test("carte du monde : accès direct sans vin (menu latéral, navigation basse, 
   assert.ok(css.indexOf(".origin-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex:0 0 auto}") !== -1, "carte d’origine (bureau) : en-tête non compressible");
   assert.ok(css.indexOf(".origin-crumbs{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;min-width:0;max-width:100%;margin:10px 0;padding-bottom:2px;flex:0 0 auto}") !== -1, "carte d’origine (bureau) : fil d’Ariane non compressible");
   assert.ok(css.indexOf(".origin-body{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:16px;min-height:0;flex:1 1 auto;overflow:hidden}") !== -1, "carte d’origine (bureau) : la grille carte + listes absorbe la hauteur");
+});
+
+// Contexte VM minimal pour web/temp.js (aucun document nécessaire : seules les fonctions _test sont appelées).
+function tempSandbox(opts) {
+  opts = opts || {};
+  const loc = opts.location || { protocol: "https:", hostname: "tsenayrode.github.io", origin: "https://tsenayrode.github.io", pathname: "/wine-manager/", href: "https://tsenayrode.github.io/wine-manager/" };
+  const sandbox = {
+    console: { log: console.log, warn: function () {}, error: console.error },
+    TextEncoder, TextDecoder, Blob, Response, URL, URLSearchParams,
+    btoa: globalThis.btoa, atob: globalThis.atob,
+    crypto: { getRandomValues: function (arr) { const b = crypto.randomBytes(arr.byteLength); for (let i = 0; i < arr.length; i++) arr[i] = b.readUInt32LE(i * 4); return arr; } },
+    location: loc
+  };
+  if (!opts.noCompression) {
+    if (typeof CompressionStream === "function") sandbox.CompressionStream = CompressionStream;
+    if (typeof DecompressionStream === "function") sandbox.DecompressionStream = DecompressionStream;
+  }
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "web", "temp.js"), "utf8"), sandbox, { filename: "web/temp.js" });
+  return sandbox;
+}
+
+test("cave temporaire (shim statique) : journal d’opérations, partage/import, limites et fin de cave", async () => {
+  const T_LIMIT = "Limite de 20 caves temporaires atteinte : terminez-en une avant d’en ajouter une nouvelle.";
+  const NO_SEL = "Sélectionnez au moins une bouteille à ajouter à votre cave principale.";
+  const tStore = new MemoryStorage();
+  const ctx = loadShim(tStore);
+  const ctx2 = loadShim(new MemoryStorage());
+
+  // 1) État initial, création et validation du nom.
+  assert.deepEqual((await get(ctx, BASE + "/api/state")).json.temp_cellars, []);
+  let r = await post(ctx, BASE + "/api/temp/create", { name: "   " });
+  assert.deepEqual(r.json, { ok: false, error: "Le nom de la cave temporaire est obligatoire." });
+  r = await post(ctx, BASE + "/api/temp/create", {});
+  assert.deepEqual(r.json, { ok: false, error: "Le nom de la cave temporaire est obligatoire." });
+  assert.equal(tStore.getItem(DATA_KEY), null, "aucune écriture après un refus");
+  r = await post(ctx, BASE + "/api/temp/create", { name: "  Vacances été 2027  " });
+  assertJsonOk(r, "création cave temporaire");
+  assert.equal(r.json.ok, true);
+  const cid = r.json.cellar.id;
+  assert.ok(Number.isInteger(cid) && cid > 0, "identifiant numérique");
+  assert.deepEqual(sortedKeys(r.json.cellar), ["id", "ops"]);
+  assert.equal(r.json.cellar.ops.length, 1);
+  assert.equal(r.json.cellar.ops[0].k, "name");
+  assert.equal(r.json.cellar.ops[0].v, "Vacances été 2027", "nom débarrassé des espaces");
+  assert.match(r.json.cellar.ops[0].id, /^[A-Za-z0-9_-]{1,64}$/);
+  let st = (await get(ctx, BASE + "/api/state")).json;
+  assert.equal(st.temp_cellars.length, 1);
+  assert.equal(st.temp_cellars[0].id, cid);
+  assert.equal(st.wines.length, 0, "la cave principale reste vide");
+
+  // 2) Ajout d’un vin, quantités, suppression, opérations idempotentes et invalides.
+  r = await post(ctx, BASE + "/api/temp/op", { id: cid, op: { id: "op-add-1", t: 10, k: "add", w: "w1", n: "Château Été", p: "Domaine des Sables", y: 2020, c: "Blanc", r: "Loire", q: 2 } });
+  assert.equal(r.json.ok, true);
+  r = await post(ctx, BASE + "/api/temp/op", { id: cid, op: { id: "op-qty-1", t: 11, k: "qty", w: "w1", d: 1 } });
+  assert.equal(r.json.ok, true);
+  r = await post(ctx, BASE + "/api/temp/op", { id: cid, op: { id: "op-add-2", t: 12, k: "add", w: "w2", n: "Vin épuisé", c: "Rouge", q: 1 } });
+  assert.equal(r.json.ok, true);
+  r = await post(ctx, BASE + "/api/temp/op", { id: cid, op: { id: "op-qty-2", t: 13, k: "qty", w: "w2", d: -5 } });
+  assert.equal(r.json.ok, true);
+  r = await post(ctx, BASE + "/api/temp/op", { id: cid, op: { id: "op-del-1", t: 14, k: "del", w: "w2" } });
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.cellar.ops.length, 6);
+  // Tri par (t, id) : l’opération de nom (t = Date.now()) reste en dernier.
+  assert.equal(r.json.cellar.ops[0].id, "op-add-1");
+  assert.equal(r.json.cellar.ops[5].k, "name");
+  // Doublon d’identifiant : réponse ok, journal inchangé (pas de nouvelle opération).
+  const beforeDup = tStore.getItem(DATA_KEY);
+  r = await post(ctx, BASE + "/api/temp/op", { id: cid, op: { id: "op-add-1", t: 99, k: "add", w: "w9", n: "Doublon", q: 4 } });
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.cellar.ops.length, 6, "opération en double ignorée");
+  assert.equal(tStore.getItem(DATA_KEY), beforeDup, "aucune écriture pour un doublon");
+  // Opérations invalides / cave inconnue.
+  for (const badOp of [null, {}, { id: "bad id!", k: "del", w: "w1" }, { id: "x1", k: "qty", w: "w1", d: 0 }, { id: "x2", k: "add", w: "w1", n: "" }, { id: "x3", k: "inconnu", w: "w1" }, { id: "x4", k: "name", v: "   " }]) {
+    r = await post(ctx, BASE + "/api/temp/op", { id: cid, op: badOp });
+    assert.deepEqual(r.json, { ok: false, error: "Opération invalide." }, "op invalide refusée : " + JSON.stringify(badOp));
+  }
+  r = await post(ctx, BASE + "/api/temp/op", { id: 987654, op: { id: "op-x", k: "del", w: "w1" } });
+  assert.deepEqual(r.json, { ok: false, error: "Cave temporaire introuvable." });
+  // Entiers non numériques : q retombe à 1 (défaut, comme le serveur Rust), y et c vides sont omis / normalisés.
+  const ctxDef = loadShim(new MemoryStorage());
+  const cdef = (await post(ctxDef, BASE + "/api/temp/create", { name: "Défauts" })).json.cellar.id;
+  r = await post(ctxDef, BASE + "/api/temp/op", { id: cdef, op: { id: "d1", t: 1, k: "add", w: "w1", n: "Vin", q: "3", y: "2020", c: "", p: "   " } });
+  assert.equal(r.json.ok, true);
+  assert.deepEqual(r.json.cellar.ops.find((o) => o.id === "d1"), { id: "d1", t: 1, k: "add", w: "w1", n: "Vin", c: "Rouge", q: 1 });
+
+  // 3) Persistance : un rechargement retrouve la cave et son journal.
+  const reload = loadShim(tStore);
+  st = (await get(reload, BASE + "/api/state")).json;
+  assert.equal(st.temp_cellars.length, 1);
+  assert.equal(st.temp_cellars[0].id, cid);
+  assert.equal(st.temp_cellars[0].ops.length, 6);
+
+  // 4) Partage : import dans un second appareil, modifications des deux côtés, fusion par identifiants.
+  const partage = st.temp_cellars[0];
+  r = await post(ctx2, BASE + "/api/temp/import", { cellar: partage });
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.merged, false);
+  assert.equal(r.json.added, 6);
+  assert.equal(r.json.cellar.id, cid);
+  assert.equal((await get(ctx2, BASE + "/api/state")).json.temp_cellars.length, 1);
+
+  // Appareil 2 : +2 sur w1 et ajout d’un autre vin (orthographe sans accent, autre millésime).
+  r = await post(ctx2, BASE + "/api/temp/op", { id: cid, op: { id: "op2-qty-w1", t: 20, k: "qty", w: "w1", d: 2 } });
+  assert.equal(r.json.ok, true);
+  r = await post(ctx2, BASE + "/api/temp/op", { id: cid, op: { id: "op2-add-w3", t: 21, k: "add", w: "w3", n: "Château Ete", y: 2021, c: "Blanc", q: 4 } });
+  assert.equal(r.json.ok, true);
+  const partage2 = (await get(ctx2, BASE + "/api/state")).json.temp_cellars[0];
+  assert.equal(partage2.ops.length, 8);
+
+  // Retour vers l’appareil 1 : fusion (2 opérations inédites), puis réimport idempotent.
+  r = await post(ctx, BASE + "/api/temp/import", { cellar: partage2 });
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.merged, true);
+  assert.equal(r.json.added, 2);
+  assert.equal(r.json.cellar.ops.length, 8);
+  r = await post(ctx, BASE + "/api/temp/import", { cellar: partage2 });
+  assert.equal(r.json.merged, true);
+  assert.equal(r.json.added, 0);
+  assert.equal(r.json.cellar.ops.length, 8, "réimport : aucune opération en double");
+  assert.equal((await get(ctx, BASE + "/api/state")).json.temp_cellars.length, 1, "toujours une seule cave");
+
+  // Import invalide / vide.
+  r = await post(ctx2, BASE + "/api/temp/import", { cellar: { id: 0, ops: [] } });
+  assert.deepEqual(r.json, { ok: false, error: "Lien ou code de partage invalide." });
+  r = await post(ctx2, BASE + "/api/temp/import", {});
+  assert.deepEqual(r.json, { ok: false, error: "Lien ou code de partage invalide." });
+  r = await post(ctx2, BASE + "/api/temp/import", { cellar: { id: 555, ops: [] } });
+  assert.deepEqual(r.json, { ok: false, error: "Ce partage ne contient aucune donnée." });
+  r = await post(ctx2, BASE + "/api/temp/import", { cellar: { id: 555, ops: [{ id: "a", k: "inconnu" }, { id: "bad id!", k: "name", v: "x" }] } });
+  assert.deepEqual(r.json, { ok: false, error: "Ce partage ne contient aucune donnée." });
+  assert.equal((await get(ctx2, BASE + "/api/state")).json.temp_cellars.length, 1, "aucune cave créée par un import invalide");
+
+  // 5) Limite de 2000 opérations : import de 2000 ops accepté, op suivante refusée, nouvel import tronqué.
+  const many = [];
+  for (let i = 0; i < 2000; i++) many.push({ id: "n" + i, t: i, k: "name", v: "Nom " + i });
+  r = await post(ctx2, BASE + "/api/temp/import", { cellar: { id: 777, ops: many } });
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.merged, false);
+  assert.equal(r.json.added, 2000);
+  assert.equal(r.json.cellar.ops.length, 2000);
+  r = await post(ctx2, BASE + "/api/temp/op", { id: 777, op: { id: "extra-1", t: 5000, k: "name", v: "Trop" } });
+  assert.deepEqual(r.json, { ok: false, error: "Limite de 2000 opérations atteinte pour cette cave temporaire." });
+  r = await post(ctx2, BASE + "/api/temp/import", { cellar: { id: 777, ops: many.concat([{ id: "extra-2", t: 5001, k: "name", v: "Trop" }]) } });
+  assert.deepEqual(r.json, { ok: false, error: "Ce partage est trop volumineux (2000 opérations maximum)." });
+  r = await post(ctx2, BASE + "/api/temp/import", { cellar: { id: 777, ops: [many[0], { id: "extra-3", t: 5002, k: "name", v: "Trop" }] } });
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.merged, true);
+  assert.equal(r.json.added, 0, "plus de place : aucune opération ajoutée");
+  assert.equal(r.json.cellar.ops.length, 2000);
+
+  // 6) Limite de 20 caves : 20 caves possibles, la 21e est refusée (création ou import).
+  const ctx3 = loadShim(new MemoryStorage());
+  for (let i = 1; i <= 20; i++) {
+    r = await post(ctx3, BASE + "/api/temp/import", { cellar: { id: 100 + i, ops: [{ id: "seed-" + i, t: 1, k: "name", v: "Cave " + i }] } });
+    assert.equal(r.json.ok, true, "cave " + i + " importée");
+  }
+  r = await post(ctx3, BASE + "/api/temp/create", { name: "Une de trop" });
+  assert.deepEqual(r.json, { ok: false, error: T_LIMIT });
+  r = await post(ctx3, BASE + "/api/temp/import", { cellar: { id: 999, ops: [{ id: "seed-x", t: 1, k: "name", v: "Trop" }] } });
+  assert.deepEqual(r.json, { ok: false, error: T_LIMIT });
+  // Une cave existante reste fusionnable même quand la limite est atteinte.
+  r = await post(ctx3, BASE + "/api/temp/import", { cellar: { id: 101, ops: [{ id: "seed-1", t: 1, k: "name", v: "Cave 1" }, { id: "seed-1b", t: 2, k: "name", v: "Cave 1 renommée" }] } });
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.merged, true);
+  assert.equal(r.json.added, 1);
+  assert.equal((await get(ctx3, BASE + "/api/state")).json.temp_cellars.length, 20);
+
+  // 7) Fin de cave : ajout partiel à la cave principale (fusion d’un vin existant).
+  // Cave cid : w1 « Château Été » Blanc 2020 (2 + 1 + 2 = 5), w2 supprimé, w3 « Château Ete » Blanc 2021 (4).
+  r = await post(ctx, BASE + "/api/wines", { name: "Château Été", vintage: 2020, color: "Blanc", region: "Loire", quantity: 2 });
+  assert.equal(r.json.ok, true);
+  const mainId = r.json.wine.id;
+  r = await post(ctx, BASE + "/api/temp/finish", { id: cid, action: "add", items: [] });
+  assert.deepEqual(r.json, { ok: false, error: NO_SEL });
+  r = await post(ctx, BASE + "/api/temp/finish", { id: cid, action: "add" });
+  assert.deepEqual(r.json, { ok: false, error: NO_SEL });
+  r = await post(ctx, BASE + "/api/temp/finish", { id: cid, action: "add", items: [{ w: "w2", qty: 1 }, { w: "w1", qty: 0 }, { w: "inconnu", qty: 3 }, { w: "w1", qty: "2" }, { w: "w1", qty: -1 }] });
+  assert.deepEqual(r.json, { ok: false, error: NO_SEL }, "vins supprimés, inconnus, quantités nulles, négatives ou non numériques ignorés");
+  assert.equal((await get(ctx, BASE + "/api/state")).json.temp_cellars.length, 1, "un refus ne retire pas la cave");
+  r = await post(ctx, BASE + "/api/temp/finish", { id: cid, action: "add", items: [{ w: "w1", qty: 3 }] });
+  assert.deepEqual(r.json, { ok: true, added: 3, wines_created: 0, wines_merged: 1 });
+  st = (await get(ctx, BASE + "/api/state")).json;
+  assert.equal(st.wines.find((w) => w.id === mainId).quantity, 5, "vin existant : 2 + 3 bouteilles");
+  assert.equal(st.wines.length, 1, "aucun vin créé");
+  assert.equal(st.temp_cellars.length, 0, "cave temporaire retirée après la fin (le stock non repris est abandonné)");
+
+  // Fin partielle : on choisit une partie du stock restant. Quantités plafonnées au stock (w1 : 99 → 5 ; w3 : 2 + 99 → 4),
+  // sélections cumulées pour un même vin, w1 fusionne le vin existant, w3 (millésime 2021) crée un vin.
+  r = await post(ctx, BASE + "/api/temp/create", { name: "Fin partielle" });
+  const cidB = r.json.cellar.id;
+  r = await post(ctx, BASE + "/api/temp/op", { id: cidB, op: { id: "b-add-1", t: 1, k: "add", w: "w1", n: "Château Été", p: "Domaine des Sables", y: 2020, c: "Blanc", r: "Loire", q: 5 } });
+  r = await post(ctx, BASE + "/api/temp/op", { id: cidB, op: { id: "b-add-3", t: 2, k: "add", w: "w3", n: "Château Ete", y: 2021, c: "Blanc", q: 4 } });
+  r = await post(ctx, BASE + "/api/temp/finish", { id: cidB, action: "add", items: [{ w: "w1", qty: 99 }, { w: "w3", qty: 2 }, { w: "w3", qty: 99 }] });
+  // wines_merged compte chaque prise qui rejoint un vin existant (ou créé plus tôt dans le même appel) : w1 existant + 2e prise de w3.
+  assert.deepEqual(r.json, { ok: true, added: 9, wines_created: 1, wines_merged: 2 }, "sélection plafonnée : 5 + 4");
+  st = (await get(ctx, BASE + "/api/state")).json;
+  assert.equal(st.temp_cellars.length, 0, "cave temporaire retirée après la fin");
+  const created = st.wines.find((w) => w.name === "Château Ete");
+  assert.ok(created, "vin créé depuis la cave temporaire");
+  assert.equal(created.quantity, 4);
+  assert.equal(created.vintage, 2021);
+  assert.equal(created.color, "Blanc");
+  assert.equal(created.price, 0);
+  assert.equal(created.apogee_start, 2022, "vin blanc : millésime + 1");
+  assert.equal(created.drink_until, 2025, "vin blanc : millésime + 4");
+  assert.equal(st.wines.find((w) => w.id === mainId).quantity, 10, "vin existant : 2 + 3 + 5 bouteilles");
+  assert.deepEqual(sortedKeys(created), WINE_KEYS, "vin créé au format complet du modèle");
+
+  // 8) Fin de cave sans millésime : base = année en cours (rouge : +2 / +8).
+  r = await post(ctx, BASE + "/api/temp/create", { name: "Fin sans millésime" });
+  const cid2 = r.json.cellar.id;
+  r = await post(ctx, BASE + "/api/temp/op", { id: cid2, op: { id: "c2-add", t: 1, k: "add", w: "wv", n: "Vin de table", c: "Rouge", q: 2 } });
+  assert.equal(r.json.ok, true);
+  r = await post(ctx, BASE + "/api/temp/finish", { id: cid2, action: "add", items: [{ w: "wv", qty: 5 }] });
+  assert.deepEqual(r.json, { ok: true, added: 2, wines_created: 1, wines_merged: 0 });
+  st = (await get(ctx, BASE + "/api/state")).json;
+  const table = st.wines.find((w) => w.name === "Vin de table");
+  assert.equal(table.vintage, 0);
+  assert.equal(table.color, "Rouge");
+  assert.equal(table.producer, "");
+  assert.equal(table.region, "");
+  assert.equal(table.apogee_start, currentYear() + 2);
+  assert.equal(table.drink_until, currentYear() + 8);
+
+  // 9) Action inconnue, suppression, cave introuvable.
+  r = await post(ctx, BASE + "/api/temp/create", { name: "À supprimer" });
+  const cid3 = r.json.cellar.id;
+  r = await post(ctx, BASE + "/api/temp/finish", { id: cid3, action: "emporter" });
+  assert.deepEqual(r.json, { ok: false, error: "Action inconnue." });
+  r = await post(ctx, BASE + "/api/temp/finish", { id: cid3, action: "delete" });
+  assert.deepEqual(r.json, { ok: true, deleted: true });
+  assert.equal((await get(ctx, BASE + "/api/state")).json.temp_cellars.length, 0);
+  r = await post(ctx, BASE + "/api/temp/finish", { id: cid3, action: "delete" });
+  assert.deepEqual(r.json, { ok: false, error: "Cave temporaire introuvable." });
+  r = await post(ctx, BASE + "/api/temp/finish", { id: 123456, action: "add", items: [] });
+  assert.deepEqual(r.json, { ok: false, error: "Cave temporaire introuvable." });
+  assert.equal((await get(ctx, BASE + "/api/state")).json.temp_cellars.length, 0);
+});
+
+test("cave temporaire (web/temp.js + web/qr.js) : journal fusionnable, partage autonome, QR code hors ligne", async () => {
+  const tempSrc = fs.readFileSync(path.join(ROOT, "web", "temp.js"), "utf8");
+  const qrSrc = fs.readFileSync(path.join(ROOT, "web", "qr.js"), "utf8");
+  assert.equal(tempSrc.indexOf(String.fromCharCode(96)), -1, "aucun backtick dans temp.js");
+  assert.equal(qrSrc.indexOf(String.fromCharCode(96)), -1, "aucun backtick dans qr.js");
+
+  const loc = { protocol: "https:", hostname: "tsenayrode.github.io", origin: "https://tsenayrode.github.io", pathname: "/wine-manager/", href: "https://tsenayrode.github.io/wine-manager/" };
+  const sb = tempSandbox({ location: loc });
+  const T = sb.Temp && sb.Temp._test;
+  assert.ok(T, "window.Temp._test exposé");
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+
+  // 1) Normalisation des opérations (mêmes règles que le serveur Rust et le shim).
+  assert.equal(T.normalizeOp(null), null);
+  assert.equal(T.normalizeOp([]), null);
+  assert.equal(T.normalizeOp({ id: "bad id!", k: "name", v: "x" }), null);
+  assert.equal(T.normalizeOp({ id: "a", k: "name", v: "   " }), null);
+  assert.equal(T.normalizeOp({ id: "a", k: "qty", w: "w1", d: 0 }), null);
+  assert.equal(T.normalizeOp({ id: "a", k: "qty", w: "w1", d: "2" }), null, "entier strict : pas de chaîne");
+  assert.equal(T.normalizeOp({ id: "a", k: "del" }), null);
+  assert.equal(T.normalizeOp({ id: "a", k: "inconnu" }), null);
+  assert.deepEqual(plain(T.normalizeOp({ id: " a1 ", t: -5, k: "add", w: "w1", n: "  Vin  ", y: "2020", c: "INCONNU", q: 2.9, p: "  ", r: " Rhône " })), { id: "a1", t: 0, k: "add", w: "w1", n: "Vin", c: "Rouge", r: "Rhône", q: 2 });
+  assert.deepEqual(plain(T.normalizeOp({ id: "a2", t: 7, k: "name", v: "  Été  " })), { id: "a2", t: 7, k: "name", v: "Été" });
+  assert.deepEqual(plain(T.normalizeOp({ id: "a3", k: "qty", w: "w1", d: -3 })), { id: "a3", t: 0, k: "qty", w: "w1", d: -3 });
+  assert.deepEqual(plain(T.normalizeOp({ id: "a4", k: "del", w: "w1" })), { id: "a4", t: 0, k: "del", w: "w1" });
+  assert.equal(T.MAX_OPS, 2000);
+
+  // 2) Tri et déduplication par identifiant (la première occurrence dans l’ordre (t, id) gagne).
+  const sorted = plain(T.sortUniqueOps([
+    { id: "b", t: 5, k: "name", v: "B" },
+    { id: "a", t: 5, k: "name", v: "A" },
+    { id: "c", t: 1, k: "name", v: "C" },
+    { id: "b", t: 9, k: "name", v: "B bis" },
+    { id: "c", t: 3, k: "name", v: "C bis" }
+  ]));
+  assert.deepEqual(sorted.map((o) => o.id + "@" + o.t), ["c@1", "a@5", "b@5"]);
+
+  // 3) Dérivation : dernier nom, stock, plancher à 0, suppression définitive, ajout unique par vin.
+  const ops = [
+    { id: "n1", t: 1, k: "name", v: "Vacances" },
+    { id: "a1", t: 2, k: "add", w: "w1", n: "Château Été", y: 2020, c: "Blanc", q: 2 },
+    { id: "a2", t: 3, k: "add", w: "w2", n: "Vin rouge", c: "Rouge", q: 1 },
+    { id: "q1", t: 4, k: "qty", w: "w1", d: 3 },
+    { id: "a3", t: 5, k: "add", w: "w1", n: "Doublon ignoré", q: 9 },
+    { id: "q2", t: 6, k: "qty", w: "w2", d: -4 },
+    { id: "q3", t: 7, k: "qty", w: "w2", d: 2 },
+    { id: "d1", t: 8, k: "del", w: "w2" },
+    { id: "q4", t: 9, k: "qty", w: "w2", d: 5 },
+    { id: "n2", t: 10, k: "name", v: "Vacances été 2027" }
+  ];
+  const d = plain(T.derive(ops));
+  assert.equal(d.name, "Vacances été 2027");
+  assert.deepEqual(d.items.map((it) => it.w + ":" + it.qty + ":" + it.deleted), ["w1:5:false", "w2:2:true"], "w2 : plancher à 0 (1 − 4), puis +2, puis supprimé (quantité ultérieure ignorée)");
+  assert.equal(d.items[0].n, "Château Été", "second ajout du même vin ignoré");
+  assert.equal(d.items[0].c, "Blanc");
+  assert.deepEqual(plain(T.visibleItems(ops)).map((it) => it.w), ["w1"]);
+  assert.equal(T.totalBottles(ops), 5);
+  assert.equal(plain(T.derive([])).name, "Cave temporaire", "nom par défaut");
+  assert.equal(T.totalBottles([{ id: "a", k: "add", w: "w", n: "Vin", c: "Blanc", q: 0 }]), 0);
+
+  // 4) Partage : code autoportant (préfixe z compressé si le navigateur le permet, sinon j), lien #tc=, aller-retour.
+  const cellar = { id: 42, ops: ops.concat([{ id: "a9", t: 11, k: "add", w: "w9", n: "Pétillant maison 🍾", c: "Pétillant", q: 3 }]) };
+  const code = await T.encodeShare(cellar);
+  assert.match(code, /^[zj][A-Za-z0-9_-]+$/);
+  const decoded = plain(await T.decodeShare(code));
+  assert.equal(decoded.id, 42);
+  assert.equal(decoded.v, undefined);
+  assert.equal(decoded.ops.length, 11);
+  assert.equal(decoded.ops.find((o) => o.id === "a9").n, "Pétillant maison 🍾");
+  assert.deepEqual(decoded.ops, plain(await T.decodeShare("https://exemple.fr/cave/#tc=" + code + "&x=1")).ops, "lien complet : même contenu");
+  assert.deepEqual(decoded.ops, plain(await T.decodeShare(code + "&y=2")).ops, "code collé avec paramètres : coupé à &");
+  // Un code non compressé (j) reste lisible même si la décompression est disponible.
+  const b64u = (obj) => Buffer.from(JSON.stringify(obj), "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  assert.deepEqual(plain(await T.decodeShare("j" + b64u({ v: 1, id: 42, ops: ops }))).ops.length, 10);
+
+  // extractCode : lien, code seul, préfixe tc=, texte vide.
+  assert.equal(T.extractCode("  https://tsenayrode.github.io/wine-manager/#tc=" + code + "  "), code);
+  assert.equal(T.extractCode(code), code);
+  assert.equal(T.extractCode("tc=" + code + "&a=b"), code);
+  assert.equal(T.extractCode("https://exemple.fr/#tc="), "");
+  assert.equal(T.extractCode(null), "");
+
+  // Sans CompressionStream : repli non compressé (j), toujours lisible par un autre appareil.
+  const sbNoZip = tempSandbox({ noCompression: true });
+  const codeJ = await sbNoZip.Temp._test.encodeShare(cellar);
+  assert.equal(codeJ.charAt(0), "j");
+  assert.deepEqual(plain(await T.decodeShare(codeJ)).ops, decoded.ops, "code j lisible par un navigateur avec décompression");
+  if (code.charAt(0) === "z") {
+    await assert.rejects(sbNoZip.Temp._test.decodeShare(code), /ouvrez-le dans un navigateur à jour/);
+  }
+
+  // Codes invalides / versions inconnues / vides / trop volumineux.
+  await assert.rejects(T.decodeShare("n’importe quoi"), /Lien ou code de partage invalide/);
+  await assert.rejects(T.decodeShare("j!!!a"), /Lien ou code de partage invalide/);
+  await assert.rejects(T.decodeShare("j" + b64u({ v: 2, id: 1, ops: ops })), /Ce lien de partage n’est pas reconnu/);
+  await assert.rejects(T.decodeShare("j" + b64u({ v: 1, id: 0, ops: ops })), /Lien ou code de partage invalide/);
+  await assert.rejects(T.decodeShare("j" + b64u({ v: 1, id: 1, ops: [] })), /Ce partage ne contient aucune donnée/);
+  await assert.rejects(T.decodeShare("j" + b64u({ v: 1, id: 1, ops: [{ id: "x", k: "inconnu" }] })), /Ce partage ne contient aucune donnée/);
+  const big = []; for (let i = 0; i < 2001; i++) big.push({ id: "o" + i, k: "name", v: "N" + i });
+  await assert.rejects(T.decodeShare("j" + b64u({ v: 1, id: 1, ops: big })), /trop volumineux \(2000 opérations maximum\)/);
+  await assert.rejects(T.decodeShare("z" + b64u({ v: 1, id: 1, ops: ops })), /invalide ou incomplet|ne sait pas décompresser/);
+
+  // 5) Base du lien : adresse publique si servie ailleurs, sinon version GitHub Pages.
+  assert.equal(T.shareBase(), "https://tsenayrode.github.io/wine-manager/");
+  loc.protocol = "http:"; loc.hostname = "localhost"; loc.origin = "http://localhost:8080"; loc.pathname = "/"; loc.href = "http://localhost:8080/";
+  assert.equal(T.shareBase(), "https://tsenayrode.github.io/wine-manager/", "localhost → lien public");
+  loc.protocol = "http:"; loc.hostname = "127.0.0.1"; loc.origin = "http://127.0.0.1:5173"; loc.pathname = "/index.html"; loc.href = "http://127.0.0.1:5173/index.html";
+  assert.equal(T.shareBase(), "https://tsenayrode.github.io/wine-manager/");
+  loc.protocol = "https:"; loc.hostname = "exemple.fr"; loc.origin = "https://exemple.fr"; loc.pathname = "/cave/index.html"; loc.href = "https://exemple.fr/cave/index.html";
+  assert.equal(T.shareBase(), "https://exemple.fr/cave/", "index.html retiré, dossier conservé");
+  loc.protocol = "https:"; loc.hostname = "exemple.fr"; loc.origin = "https://exemple.fr"; loc.pathname = "/cave/"; loc.href = "https://exemple.fr/cave/";
+  assert.equal(T.shareBase(), "https://exemple.fr/cave/");
+  loc.protocol = "file:"; loc.hostname = ""; loc.origin = "null"; loc.pathname = "/C:/wine-manager/index.html"; loc.href = "file:///C:/wine-manager/index.html";
+  assert.equal(T.shareBase(), "https://tsenayrode.github.io/wine-manager/", "fichier local → lien public");
+
+  // 6) Identifiants d’opération : format valide et unicité.
+  const ids = new Set();
+  for (let i = 0; i < 50; i++) { const id = T.newOpId(cellar); assert.match(id, /^[A-Za-z0-9_-]{1,64}$/); ids.add(id); }
+  assert.equal(ids.size, 50, "identifiants uniques");
+
+  // 7) QR code hors ligne (bibliothèque embarquée, aucun appel réseau).
+  const qsb = { console: { log: console.log, warn: function () {}, error: console.error } };
+  qsb.window = qsb; qsb.self = qsb;
+  vm.createContext(qsb);
+  vm.runInContext(qrSrc, qsb, { filename: "web/qr.js" });
+  assert.ok(qsb.WMQR && typeof qsb.WMQR.svg === "function" && typeof qsb.WMQR.matrix === "function", "window.WMQR exposé");
+  const qrText = "https://tsenayrode.github.io/wine-manager/#tc=" + code;
+  const m = qsb.WMQR.matrix(qrText, "L");
+  assert.ok(m.count >= 21 && m.count <= 177 && (m.count - 17) % 4 === 0, "taille de matrice QR valide (21 + 4k)");
+  let dark = 0;
+  for (let rr = 0; rr < m.count; rr++) for (let cc = 0; cc < m.count; cc++) if (m.get(rr, cc)) dark++;
+  assert.ok(dark > m.count * m.count * 0.3 && dark < m.count * m.count * 0.7, "proportion de modules sombres plausible");
+  // Trois motifs de repérage aux coins (7 × 7), comme tout QR code.
+  const finder = (r0, c0) => { for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) { const edge = r === 0 || r === 6 || c === 0 || c === 6; const core = r >= 2 && r <= 4 && c >= 2 && c <= 4; if (!!m.get(r0 + r, c0 + c) !== (edge || core)) return false; } return true; };
+  assert.ok(finder(0, 0) && finder(0, m.count - 7) && finder(m.count - 7, 0), "motifs de repérage présents");
+  const m2 = qsb.WMQR.matrix("Bonjour 🍷", "L");
+  const svg = qsb.WMQR.svg("Bonjour 🍷", { label: "Partage & <cave>", quiet: 2 });
+  const side = m2.count + 4;
+  assert.equal(svg.indexOf('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + side + " " + side + '"'), 0, "viewBox = modules + marge");
+  assert.ok(svg.indexOf('aria-label="Partage &amp; &lt;cave&gt;"') !== -1, "label échappé");
+  assert.ok(svg.indexOf('<rect width="' + side + '" height="' + side + '" fill="#ffffff"/>') !== -1 && svg.indexOf('fill="#111111"') !== -1, "fond blanc + modules sombres");
+  assert.equal((svg.match(/<rect/g) || []).length, 1);
+  assert.equal((svg.match(/<path/g) || []).length, 1);
+  assert.ok(qsb.WMQR.svg("https://exemple.fr/").indexOf('aria-label="QR code"') !== -1, "label par défaut");
+  assert.throws(() => qsb.WMQR.svg("x".repeat(4000)), "texte trop long refusé (capacité du QR dépassée)");
+});
+
+test("cave temporaire : intégration web, PWA et APK (onglet, fenêtre, retour Android, build mobile)", async () => {
+  const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(ROOT, "web", "style.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(ROOT, "web", "app.js"), "utf8");
+  const sw = fs.readFileSync(path.join(ROOT, "mobile", "sw.js"), "utf8");
+  const build = fs.readFileSync(path.join(ROOT, "wm-tools", "build-mobile.js"), "utf8");
+  const prep = fs.readFileSync(path.join(ROOT, "capacitor", "scripts", "prepare-web.js"), "utf8");
+
+  // 1) index.html : entrée du menu latéral, onglet, fenêtre, scripts dans l’ordre.
+  const iNav = html.indexOf('<nav class="nav" id="mainNav">');
+  const fNav = html.indexOf("</nav>", iNav);
+  assert.ok(iNav !== -1 && fNav > iNav, "menu latéral #mainNav présent");
+  const navHtml = html.slice(iNav, fNav);
+  const boutonTemp = '<button data-tab="temp" class="nav-btn"><span class="nav-icon">🧳</span> Cave temporaire <span class="nav-badge" id="tempBadge" hidden>0</span></button>';
+  assert.ok(navHtml.indexOf(boutonTemp) !== -1, "entrée « Cave temporaire » dans le menu latéral");
+  assert.ok(navHtml.indexOf(boutonTemp) > navHtml.indexOf('data-tab="plan"') && navHtml.indexOf(boutonTemp) < navHtml.indexOf('id="navWorldMap"'), "entrée placée entre Plan de cave et Carte du monde");
+  assert.ok(html.indexOf('<section id="tab-temp" class="tab">') !== -1, "section #tab-temp");
+  assert.ok(html.indexOf('id="tempNewBtn" data-temp-act="new"') !== -1 && html.indexOf('id="tempImportBtn" data-temp-act="import"') !== -1, "boutons de la carte d’accueil");
+  assert.ok(html.indexOf('<div id="tempModal" class="temp-modal" hidden role="dialog" aria-modal="true" aria-labelledby="tempModalTitle">') !== -1, "fenêtre #tempModal");
+  for (const id of ["tempModalKicker", "tempModalTitle", "tempModalSub", "tempModalBody"]) assert.ok(html.indexOf('id="' + id + '"') !== -1, "élément " + id);
+  assert.equal(html.split("data-temp-close").length - 1, 2, "voile + bouton de fermeture");
+  const iQr = html.indexOf('<script src="/qr.js"></script>'), iTemp = html.indexOf('<script src="/temp.js"></script>'), iFiche = html.indexOf('<script src="/fiche.js"></script>'), iApp = html.indexOf('<script src="/app.js"></script>');
+  assert.ok(iFiche !== -1 && iQr > iFiche && iTemp > iQr && iApp > iTemp, "scripts : fiche.js → qr.js → temp.js → app.js");
+
+  // 2) app.js : rendu, initialisation, import par le lien (#tc=) au démarrage, fermeture (scroll, retour Android).
+  assert.ok(appJs.indexOf("temp_cellars: []") !== -1, "temp_cellars dans l’état initial");
+  assert.ok(appJs.indexOf("if (window.Temp && Temp.render) Temp.render();") !== -1, "Temp.render appelé par renderAll");
+  assert.ok(appJs.indexOf("if (window.Temp && Temp.init) Temp.init();") !== -1, "Temp.init appelé au démarrage");
+  assert.ok(appJs.indexOf("loadState().then(()=>{ if (window.Temp && Temp.checkHash) Temp.checkHash(); });") !== -1, "checkHash après le chargement de l’état");
+  assert.ok(appJs.indexOf('if (["home","stock","tasting","plan","temp","add","settings"].includes(initialTab)) setTab(initialTab);') !== -1, "onglet temp accepté par le hash initial");
+  assert.ok(appJs.indexOf('"#ficheModal", "#gardeModal", "#webWineModal", "#wineSheet", "#tempModal"]') !== -1, "#tempModal compté dans syncBodyScroll");
+  assert.ok(appJs.indexOf('{ sel: "#tempModal", fermer: function(){ if (window.Temp && Temp.closeModal) Temp.closeModal(); } }') !== -1, "#tempModal dans retourCouches (bouton retour Android)");
+  assert.ok(appJs.indexOf('temp: ["Cave temporaire", "Créez une cave éphémère, partagez-la par lien ou QR code et gérez-la à plusieurs"]') !== -1, "titre de l’onglet");
+
+  // 3) CSS : variables de thème, fenêtre au-dessus des autres couches, plein écran mobile.
+  const regle = (sel) => { const i = css.indexOf(sel); assert.ok(i !== -1, "règle CSS introuvable : " + sel); return css.slice(i, css.indexOf("}", i)); };
+  assert.ok(regle(".temp-hero{").indexOf("var(--brand)") !== -1 && regle(".temp-hero{").indexOf("var(--gold)") !== -1, "carte d’accueil aux couleurs du thème");
+  const tm = regle(".temp-modal{");
+  assert.ok(tm.indexOf("z-index:89") !== -1, "fenêtre au-dessus de la fiche (86) et de la fenêtre d’origine (88)");
+  assert.ok(tm.indexOf("padding:calc(18px + var(--safe-top)) calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left))") !== -1, "quatre zones de sécurité");
+  assert.ok(regle(".temp-box{").indexOf("max-height:calc(100vh - 36px - var(--safe-top) - var(--safe-bottom))") !== -1, "hauteur réduite des zones de sécurité");
+  assert.ok(css.indexOf(".temp-modal[hidden]{display:none}") !== -1, "fenêtre masquée par [hidden]");
+  for (const sel of [".temp-chip{", ".temp-item{", ".temp-qty{", ".temp-qr{", ".temp-finish-list{"]) assert.ok(css.indexOf(sel) !== -1, "style présent : " + sel);
+  assert.ok(css.indexOf(".temp-hero-actions .btn-primary{background:#fff;color:var(--brand);border-color:#fff}") !== -1, "bouton principal lisible sur le dégradé");
+  const cssTmp = css.slice(css.indexOf("/* ===== Cave temporaire"));
+  assert.ok(cssTmp.indexOf("@media (max-width:700px){") !== -1 && cssTmp.indexOf(".temp-share{grid-template-columns:1fr}") !== -1, "partage empilé sur mobile");
+  assert.ok(cssTmp.indexOf(".temp-modal{align-items:flex-start;padding:calc(10px + var(--safe-top)) calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left))}") !== -1, "fenêtre mobile : quatre zones");
+  assert.ok(cssTmp.indexOf(".temp-finish-list{max-height:none}") !== -1, "liste de fin sans hauteur fixe sur mobile");
+
+  // 4) Service worker, build mobile et préparation Capacitor : nouveaux fichiers inclus dans le bon ordre.
+  assert.ok(sw.indexOf('"fiche.js",\n  "qr.js",\n  "temp.js",\n  "favicon.png",') !== -1, "APP_SHELL : qr.js et temp.js entre fiche.js et favicon.png");
+  assert.ok(build.indexOf('const WEB_FILES = ["index.html", "style.css", "app.js", "geo.js", "geo-data.js", "geo-maps.js", "fiche.js", "qr.js", "temp.js", "favicon.png"];') !== -1, "build-mobile : WEB_FILES");
+  assert.ok(build.indexOf('const APP_SCRIPTS = ["geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "qr.js", "temp.js", "app.js"];') !== -1, "build-mobile : APP_SCRIPTS");
+  assert.ok(build.indexOf('"geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "qr.js", "temp.js", "app.js", "wm-web.js", "wm-static.js"]') !== -1, "build-mobile : fichiers versionnés");
+  assert.ok(prep.indexOf('"fiche.js", "qr.js", "temp.js", "favicon.png"') !== -1, "prepare-web : REQUIRED");
+  assert.ok(prep.indexOf('if (idxQr === -1 || idxTemp === -1) fail(label + " : balises script qr.js / temp.js introuvables dans index.html.");') !== -1 && prep.indexOf("if (!(idxQr < idxTemp && idxTemp < idxApp))") !== -1, "prepare-web : ordre qr.js < temp.js < app.js contrôlé");
+  assert.ok(prep.indexOf("wm-web.js → wm-static.js → geo-data.js → geo-maps.js → geo.js → fiche.js → qr.js → temp.js → app.js") !== -1, "prepare-web : journal de l’ordre des scripts");
 });
 
 // ---------------------------------------------------------------------------

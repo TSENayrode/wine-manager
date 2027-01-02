@@ -20,7 +20,7 @@ const DIST_DIR = path.join(ROOT, "dist-mobile");
 const WWW_DIR = path.join(CAP_DIR, "www");
 const BUILD_SCRIPT = path.join(ROOT, "wm-tools", "build-mobile.js");
 const CARGO_TOML = path.join(ROOT, "Cargo.toml");
-const REQUIRED = ["index.html", "app.js", "style.css", "geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "favicon.png", "wm-web.js", "wm-static.js", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
+const REQUIRED = ["index.html", "app.js", "style.css", "geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "qr.js", "temp.js", "favicon.png", "wm-web.js", "wm-static.js", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 
 function fail(msg) { console.error("Erreur prepare-web : " + msg); process.exit(1); }
 
@@ -62,6 +62,10 @@ function checkTree(dir, label) {
   const idxApp = posScript(html, "app.js");
   if (idxWeb === -1 || idxShim === -1 || idxApp === -1) fail(label + " : balises script wm-web.js / wm-static.js / app.js introuvables dans index.html.");
   if (!(idxWeb < idxShim && idxShim < idxApp)) fail(label + " : ordre des scripts incorrect (attendu wm-web.js puis wm-static.js avant app.js).");
+  const idxQr = posScript(html, "qr.js");
+  const idxTemp = posScript(html, "temp.js");
+  if (idxQr === -1 || idxTemp === -1) fail(label + " : balises script qr.js / temp.js introuvables dans index.html.");
+  if (!(idxQr < idxTemp && idxTemp < idxApp)) fail(label + " : ordre des scripts incorrect (attendu qr.js puis temp.js avant app.js).");
   const sw = fs.readFileSync(path.join(dir, "sw.js"), "utf8");
   if (sw.indexOf('"wm-web.js"') === -1 || sw.indexOf('"wm-web.js"') > sw.indexOf('"wm-static.js"')) fail(label + " : sw.js doit lister wm-web.js dans APP_SHELL avant wm-static.js.");
   if (sw.indexOf("__WM_VERSION__") !== -1) fail(label + " : marqueur de version non remplacé dans sw.js.");
@@ -92,7 +96,7 @@ function main() {
   checkTree(WWW_DIR, "www");
 
   console.log("capacitor/www prêt : " + count + " fichier(s), Wine Manager v" + version + ".");
-  console.log("Ordre des scripts : wm-web.js → wm-static.js → geo-data.js → geo-maps.js → geo.js → fiche.js → app.js");
+  console.log("Ordre des scripts : wm-web.js → wm-static.js → geo-data.js → geo-maps.js → geo.js → fiche.js → qr.js → temp.js → app.js");
 }
 
 try { main(); } catch (err) { fail(err && err.message ? err.message : String(err)); }

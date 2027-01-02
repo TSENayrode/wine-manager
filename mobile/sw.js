@@ -21,6 +21,8 @@ var APP_SHELL = [
   "geo-maps.js",
   "geo.js",
   "fiche.js",
+  "qr.js",
+  "temp.js",
   "favicon.png",
   "wm-web.js",
   "wm-static.js",

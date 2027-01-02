@@ -143,7 +143,7 @@
     return { name: "Ma cave — casier principal", rows: 0, cols: 0, cells: [], shelves: [], walls: [] };
   }
   function emptyData() {
-    return { wines: [], tastings: [], plan: { plan: emptyPlan() }, custom_aocs: [] };
+    return { wines: [], tastings: [], plan: { plan: emptyPlan() }, custom_aocs: [], temp_cellars: [] };
   }
 
   function loadData() {
@@ -158,10 +158,11 @@
         wines: Array.isArray(parsed.wines) ? parsed.wines : [],
         tastings: Array.isArray(parsed.tastings) ? parsed.tastings : [],
         plan: { plan: plan },
-        custom_aocs: Array.isArray(parsed.custom_aocs) ? parsed.custom_aocs : []
+        custom_aocs: Array.isArray(parsed.custom_aocs) ? parsed.custom_aocs : [],
+        temp_cellars: Array.isArray(parsed.temp_cellars) ? parsed.temp_cellars : []
       };
       // Reload / nouvel onglet : les nouveaux identifiants restent strictement supérieurs aux anciens.
-      ["wines", "tastings", "custom_aocs"].forEach(function (k) {
+      ["wines", "tastings", "custom_aocs", "temp_cellars"].forEach(function (k) {
         data[k].forEach(function (item) { var id = item && asUint(item.id); if (id !== undefined && id > lastId) lastId = id; });
       });
       return data;
@@ -356,7 +357,7 @@
     migratePlan(plan);
     return {
       wines: d.wines, tastings: d.tastings, plan: plan,
-      custom_aocs: d.custom_aocs, year: currentYear(), today: today()
+      custom_aocs: d.custom_aocs, temp_cellars: d.temp_cellars, year: currentYear(), today: today()
     };
   }
 
@@ -689,6 +690,255 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Cave temporaire : cave éphémère partageable (miroir de model.rs / server.rs)
+  // ---------------------------------------------------------------------------
+  var TEMP_MAX_OPS = 2000;
+  var TEMP_MAX_CELLARS = 20;
+  var TEMP_LIMIT_MSG = "Limite de 20 caves temporaires atteinte : terminez-en une avant d’en ajouter une nouvelle.";
+  var TEMP_COLORS = ["Rouge", "Blanc", "Rosé", "Orange", "Pétillant"];
+  var TEMP_FOLD = {
+    "à": "a", "â": "a", "ä": "a", "á": "a", "ã": "a", "å": "a", "é": "e", "è": "e", "ê": "e", "ë": "e",
+    "î": "i", "ï": "i", "í": "i", "ì": "i", "ô": "o", "ö": "o", "ó": "o", "ò": "o", "õ": "o",
+    "ù": "u", "û": "u", "ü": "u", "ú": "u", "ç": "c", "ÿ": "y", "ý": "y", "ñ": "n", "œ": "oe", "æ": "ae"
+  };
+  function tempValidId(s) { return typeof s === "string" && s.length >= 1 && s.length <= 64 && /^[A-Za-z0-9_-]+$/.test(s); }
+  function tempColor(c) { var s = typeof c === "string" ? c.trim() : ""; return TEMP_COLORS.indexOf(s) !== -1 ? s : "Rouge"; }
+  function tempInt(v) { return typeof v === "number" && isFinite(v) ? Math.trunc(v) : undefined; }
+  // Valide et normalise une opération brute venue d'un partage ou d'une requête (même règles que normalize_temp_op).
+  function normalizeTempOp(v) {
+    if (!isPlainObject(v)) return null;
+    var id = strOr(v.id, "").trim();
+    if (!tempValidId(id)) return null;
+    var k = strOr(v.k, "");
+    var t = tempInt(v.t); t = t === undefined ? 0 : Math.max(0, t);
+    var op = { id: id, t: t, k: k };
+    if (k === "name") {
+      var val = shortText(v.v, 80);
+      if (val === "") return null;
+      op.v = val;
+      return op;
+    }
+    if (k === "add") {
+      var w = strOr(v.w, "").trim();
+      if (!tempValidId(w)) return null;
+      var n = shortText(v.n, 120);
+      if (n === "") return null;
+      op.w = w; op.n = n;
+      var p = shortText(v.p, 120); if (p !== "") op.p = p;
+      var y = tempInt(v.y); y = y === undefined ? 0 : clamp(y, 0, 9999);
+      if (y > 0) op.y = y;
+      op.c = tempColor(v.c);
+      var r = shortText(v.r, 120); if (r !== "") op.r = r;
+      var q = tempInt(v.q); op.q = clamp(q === undefined ? 1 : q, 0, 9999);
+      return op;
+    }
+    if (k === "qty") {
+      var w2 = strOr(v.w, "").trim();
+      if (!tempValidId(w2)) return null;
+      var d = tempInt(v.d); if (d === undefined) return null;
+      d = clamp(d, -9999, 9999); if (d === 0) return null;
+      op.w = w2; op.d = d;
+      return op;
+    }
+    if (k === "del") {
+      var w3 = strOr(v.w, "").trim();
+      if (!tempValidId(w3)) return null;
+      op.w = w3;
+      return op;
+    }
+    return null;
+  }
+  function tempSortUnique(ops) {
+    var list = (ops || []).filter(function (o) { return o && typeof o.id === "string" && o.id !== ""; });
+    list.sort(function (a, b) { return (a.t - b.t) || (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)); });
+    var seen = {}, out = [];
+    for (var i = 0; i < list.length; i++) { if (has(seen, list[i].id)) continue; seen[list[i].id] = true; out.push(list[i]); }
+    return out;
+  }
+  // Contenu d'une cave : nom effectif (dernière opération « name ») et vins avec leur stock.
+  function tempDerive(ops) {
+    var sorted = tempSortUnique(ops);
+    var name = "", items = [], byW = {};
+    for (var i = 0; i < sorted.length; i++) {
+      var op = sorted[i];
+      if (op.k === "name") { if (typeof op.v === "string" && op.v !== "") name = op.v; continue; }
+      if (op.k === "add") {
+        var w = typeof op.w === "string" ? op.w : "", n = typeof op.n === "string" ? op.n : "";
+        if (!tempValidId(w) || n === "" || has(byW, w)) continue;
+        byW[w] = {
+          w: w, n: n, p: typeof op.p === "string" ? op.p : "", y: clamp(intOr(op.y, 0), 0, 9999),
+          c: tempColor(op.c), r: typeof op.r === "string" ? op.r : "", qty: clamp(intOr(op.q, 1), 0, 9999), deleted: false
+        };
+        items.push(byW[w]);
+        continue;
+      }
+      if (op.k === "qty") {
+        if (typeof op.w === "string" && has(byW, op.w) && !byW[op.w].deleted) {
+          byW[op.w].qty = Math.max(0, byW[op.w].qty + clamp(intOr(op.d, 0), -9999, 9999));
+        }
+        continue;
+      }
+      if (op.k === "del") { if (typeof op.w === "string" && has(byW, op.w)) byW[op.w].deleted = true; }
+    }
+    if (name === "") name = "Cave temporaire";
+    return { name: name, items: items };
+  }
+  // Nom de vin normalisé pour la fusion (minuscules, accents repliés, espaces réduits).
+  function tempFold(s) {
+    var lower = strOr(s, "").trim().toLowerCase(), out = "";
+    for (var i = 0; i < lower.length; i++) {
+      var ch = lower.charAt(i), r = has(TEMP_FOLD, ch) ? TEMP_FOLD[ch] : ch;
+      out += r;
+    }
+    return out.split(/\s+/).filter(function (x) { return x !== ""; }).join(" ");
+  }
+  // Fin de cave « ajouter » : plafonne chaque sélection au stock restant, fusionne ou crée les vins, retire la cave.
+  function tempFinishAdd(d, cellarId, selection) {
+    var idx = -1;
+    for (var i = 0; i < d.temp_cellars.length; i++) { if (sameId(d.temp_cellars[i].id, cellarId)) { idx = i; break; } }
+    if (idx === -1) return { error: "Cave temporaire introuvable." };
+    var vis = tempDerive(d.temp_cellars[idx].ops).items.filter(function (it) { return !it.deleted && it.qty > 0; });
+    var takes = [], total = 0;
+    for (var s = 0; s < selection.length; s++) {
+      var w = selection[s].w, qty = selection[s].qty, it = null;
+      for (var j = 0; j < vis.length; j++) { if (vis[j].w === w) { it = vis[j]; break; } }
+      if (!it) continue;
+      var already = 0;
+      for (var k = 0; k < takes.length; k++) { if (takes[k].it.w === w) already += takes[k].take; }
+      var remaining = it.qty - already;
+      if (remaining <= 0) continue;
+      var take = clamp(qty, 0, remaining);
+      if (take <= 0) continue;
+      takes.push({ it: it, take: take });
+      total += take;
+    }
+    if (total <= 0) return { error: "Sélectionnez au moins une bouteille à ajouter à votre cave principale." };
+    var year = currentYear(), created = 0, merged = 0;
+    takes.forEach(function (t) {
+      var item = t.it, keyName = tempFold(item.n), keyColor = tempColor(item.c);
+      var light = keyColor === "Blanc" || keyColor === "Rosé" || keyColor === "Orange";
+      var existing = null;
+      for (var wi = 0; wi < d.wines.length; wi++) {
+        var wv = d.wines[wi];
+        if (tempFold(wv.name) === keyName && intOr(wv.vintage, 0) === item.y && tempColor(wv.color) === keyColor) { existing = wv; break; }
+      }
+      if (existing) { existing.quantity = intOr(existing.quantity, 0) + t.take; merged += 1; return; }
+      var base = item.y > 0 ? item.y : year;
+      d.wines.push({
+        id: nextId(), name: item.n, producer: item.p, vintage: item.y, region: item.r,
+        country: "", aoc: "", color: keyColor, grape: "", quantity: t.take, price: 0,
+        apogee_start: base + (light ? 1 : 2), drink_until: base + (light ? 4 : 8),
+        bottle_shape: "", location: "", notes: "", bought_where: "", bought_date: "", fiche: defaultFiche()
+      });
+      created += 1;
+    });
+    d.temp_cellars.splice(idx, 1);
+    return { added: total, created: created, merged: merged };
+  }
+
+  function apiTempCreate(body) {
+    var v = parseBody(body);
+    var d = loadData();
+    var name = shortText(v.name, 80);
+    if (name === "") return err("Le nom de la cave temporaire est obligatoire.");
+    if (d.temp_cellars.length >= TEMP_MAX_CELLARS) return err(TEMP_LIMIT_MSG);
+    var cellar = { id: nextId(), ops: [{ id: String(nextId()), t: Date.now(), k: "name", v: name }] };
+    d.temp_cellars.push(cellar);
+    var failure = saveData(d, false);
+    if (failure) return err(failure);
+    return { ok: true, cellar: cellar };
+  }
+
+  function apiTempOp(body) {
+    var v = parseBody(body);
+    var id = uintOr(v.id, 0);
+    var d = loadData();
+    var idx = -1;
+    for (var i = 0; i < d.temp_cellars.length; i++) { if (sameId(d.temp_cellars[i].id, id)) { idx = i; break; } }
+    if (idx === -1) return err("Cave temporaire introuvable.");
+    var op = normalizeTempOp(v.op);
+    if (!op) return err("Opération invalide.");
+    // Un identifiant d'opération déjà connu est ignoré (idempotence des réimports)
+    var exists = false;
+    for (var j = 0; j < d.temp_cellars[idx].ops.length; j++) { if (d.temp_cellars[idx].ops[j].id === op.id) { exists = true; break; } }
+    if (!exists) {
+      if (d.temp_cellars[idx].ops.length >= TEMP_MAX_OPS) return err("Limite de 2000 opérations atteinte pour cette cave temporaire.");
+      d.temp_cellars[idx].ops.push(op);
+      d.temp_cellars[idx].ops = tempSortUnique(d.temp_cellars[idx].ops);
+      var failure = saveData(d, false);
+      if (failure) return err(failure);
+    }
+    return { ok: true, cellar: d.temp_cellars[idx] };
+  }
+
+  function apiTempImport(body) {
+    var v = parseBody(body);
+    var c = isPlainObject(v.cellar) ? v.cellar : {};
+    var id = uintOr(c.id, 0);
+    if (id === 0) return err("Lien ou code de partage invalide.");
+    if (!Array.isArray(c.ops)) return err("Ce partage ne contient aucune donnée.");
+    var ops = [];
+    for (var i = 0; i < c.ops.length; i++) { var op = normalizeTempOp(c.ops[i]); if (op) ops.push(op); }
+    ops = tempSortUnique(ops);
+    if (ops.length === 0) return err("Ce partage ne contient aucune donnée.");
+    if (ops.length > TEMP_MAX_OPS) return err("Ce partage est trop volumineux (2000 opérations maximum).");
+    var d = loadData();
+    var idx = -1;
+    for (var j = 0; j < d.temp_cellars.length; j++) { if (sameId(d.temp_cellars[j].id, id)) { idx = j; break; } }
+    if (idx !== -1) {
+      var existing = {};
+      d.temp_cellars[idx].ops.forEach(function (o) { existing[o.id] = true; });
+      var room = TEMP_MAX_OPS - d.temp_cellars[idx].ops.length;
+      var fresh = ops.filter(function (o) { return !has(existing, o.id); });
+      if (fresh.length > room) fresh = fresh.slice(0, room);
+      var added = fresh.length;
+      if (added > 0) {
+        d.temp_cellars[idx].ops = tempSortUnique(d.temp_cellars[idx].ops.concat(fresh));
+        var failure = saveData(d, false);
+        if (failure) return err(failure);
+      }
+      return { ok: true, cellar: d.temp_cellars[idx], added: added, merged: true };
+    }
+    if (d.temp_cellars.length >= TEMP_MAX_CELLARS) return err(TEMP_LIMIT_MSG);
+    var cellar = { id: id, ops: ops };
+    d.temp_cellars.push(cellar);
+    var failure2 = saveData(d, false);
+    if (failure2) return err(failure2);
+    return { ok: true, cellar: cellar, added: ops.length, merged: false };
+  }
+
+  function apiTempFinish(body) {
+    var v = parseBody(body);
+    var id = uintOr(v.id, 0);
+    var action = strOr(v.action, "");
+    var d = loadData();
+    var idx = -1;
+    for (var i = 0; i < d.temp_cellars.length; i++) { if (sameId(d.temp_cellars[i].id, id)) { idx = i; break; } }
+    if (idx === -1) return err("Cave temporaire introuvable.");
+    if (action === "delete") {
+      d.temp_cellars.splice(idx, 1);
+      var failure = saveData(d, false);
+      if (failure) return err(failure);
+      return { ok: true, deleted: true };
+    }
+    if (action !== "add") return err("Action inconnue.");
+    var selection = [];
+    if (Array.isArray(v.items)) {
+      for (var j = 0; j < v.items.length; j++) {
+        var it = isPlainObject(v.items[j]) ? v.items[j] : {};
+        var w = strOr(it.w, ""), q = tempInt(it.qty);
+        if (w === "" || q === undefined || q <= 0) continue;
+        selection.push({ w: w, qty: Math.min(q, 9007199254740991) });
+      }
+    }
+    var res = tempFinishAdd(d, id, selection);
+    if (res.error) return err(res.error);
+    var failure2 = saveData(d, false);
+    if (failure2) return err(failure2);
+    return { ok: true, added: res.added, wines_created: res.created, wines_merged: res.merged };
+  }
+
   // Routeur : retourne un objet JSON, ou null si la route n’existe pas (404 comme le serveur).
   // Les routes web peuvent renvoyer une Promise (voir appelWeb).
   function routeApi(method, path, body) {
@@ -717,6 +967,10 @@
       if (path === "/api/tastings/photo/delete") return apiDeleteTastingPhoto(body);
       if (path === "/api/plan/update") return apiUpdatePlan(body);
       if (path === "/api/update/install") return err(MSG_INSTALL);
+      if (path === "/api/temp/create") return apiTempCreate(body);
+      if (path === "/api/temp/op") return apiTempOp(body);
+      if (path === "/api/temp/import") return apiTempImport(body);
+      if (path === "/api/temp/finish") return apiTempFinish(body);
       return null;
     }
     return null;

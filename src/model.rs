@@ -299,6 +299,51 @@ pub struct CustomAoc {
     #[serde(default)] pub desc: String,
 }
 
+// ===================== Cave temporaire (journal d'opérations fusionnable) =====================
+
+pub const TEMP_MAX_OPS: usize = 2000;
+pub const TEMP_MAX_CELLARS: usize = 20;
+pub const TEMP_LIMIT_MSG: &str = "Limite de 20 caves temporaires atteinte : terminez-en une avant d’en ajouter une nouvelle.";
+
+/// Opération du journal d'une cave temporaire. Les champs facultatifs dépendent de `k` :
+/// name → v ; add → w, n, p, y, c, r, q ; qty → w, d ; del → w.
+/// Le journal est fusionnable : chaque opération a un identifiant unique, l'union se fait par id.
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+pub struct TempOp {
+    pub id: String,
+    #[serde(default)] pub t: i64,
+    #[serde(default)] pub k: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub v: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub w: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub n: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub p: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub y: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub c: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub r: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub q: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub d: Option<i64>,
+}
+
+/// Cave temporaire : nom personnalisable et stock indépendant de la cave principale.
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+pub struct TempCellar {
+    pub id: u64,
+    #[serde(default)] pub ops: Vec<TempOp>,
+}
+
+/// Vin tel que calculé à partir du journal d'une cave temporaire.
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+pub struct TempItem {
+    pub w: String,
+    pub n: String,
+    pub p: String,
+    pub y: i32,
+    pub c: String,
+    pub r: String,
+    pub qty: i32,
+    pub deleted: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
 pub struct Data {
     pub wines: Vec<Wine>,
@@ -306,6 +351,8 @@ pub struct Data {
     pub plan: CavePlanData,
     #[serde(default)]
     pub custom_aocs: Vec<CustomAoc>,
+    #[serde(default)]
+    pub temp_cellars: Vec<TempCellar>,
 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct CavePlanData { pub plan: CavePlan }
@@ -362,7 +409,225 @@ pub fn sample() -> Data {
         Wine { id: 4, name: "Brut Exemple".into(), producer: "Maison Exemple".into(), vintage: 2019, region: "Champagne".into(), country: "France".into(), aoc: "Champagne".into(), color: "Pétillant".into(), grape: "Pinot Noir, Chardonnay".into(), quantity: 1, price: 45.0, apogee_start: 2022, drink_until: 2028, bottle_shape: "champagne".into(), location: "Mur de droite — Casier de droite · étage 1 · place 3".into(), notes: String::new(), bought_where: "Site du producteur (exemple)".into(), bought_date: "2025-06-21".into(), fiche: FicheTechnique::default() },
         Wine { id: 5, name: "Riesling Exemple".into(), producer: "Domaine Exemple".into(), vintage: 2021, region: "Alsace".into(), country: "France".into(), aoc: "Alsace".into(), color: "Blanc".into(), grape: "Riesling".into(), quantity: 2, price: 16.0, apogee_start: 2024, drink_until: 2029, bottle_shape: "alsace".into(), location: "Mur du fond — Étagère du fond · étage 3 · place 3".into(), notes: "Flûte alsacienne — exemple de forme de bouteille.".into(), bought_where: String::new(), bought_date: String::new(), fiche: FicheTechnique::default() },
     ];
-    Data { wines, tastings: vec![], plan: CavePlanData { plan }, custom_aocs: vec![] }
+    Data { wines, tastings: vec![], plan: CavePlanData { plan }, custom_aocs: vec![], temp_cellars: vec![] }
+}
+
+// --------------------- Journal d'opérations d'une cave temporaire ---------------------
+// Miroir exact de web/temp.js (normalizeOp, sortUniqueOps, derive) et mobile/wm-static.js.
+
+pub fn now_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+/// Identifiant d'opération ou de vin temporaire : 1 à 64 caractères [A-Za-z0-9_-].
+pub fn temp_valid_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+/// Couleur normalisée (une des 5 couleurs de la cave, sinon Rouge).
+pub fn temp_color(c: &str) -> String {
+    match c.trim() {
+        "Rouge" => "Rouge".into(),
+        "Blanc" => "Blanc".into(),
+        "Rosé" => "Rosé".into(),
+        "Orange" => "Orange".into(),
+        "Pétillant" => "Pétillant".into(),
+        _ => "Rouge".into(),
+    }
+}
+fn temp_clean(s: &str, max: usize) -> String {
+    let t: String = s.trim().chars().take(max).collect();
+    t.trim().to_string()
+}
+/// Entier strict (nombre JSON uniquement), tronqué vers zéro comme Math.trunc côté JavaScript.
+pub fn temp_int(v: Option<&serde_json::Value>) -> Option<i64> {
+    let v = v?;
+    if let Some(i) = v.as_i64() { return Some(i); }
+    if let Some(u) = v.as_u64() { return Some(u.min(i64::MAX as u64) as i64); }
+    if let Some(f) = v.as_f64() { if f.is_finite() { return Some(f.trunc() as i64); } }
+    None
+}
+/// Valide et normalise une opération brute venue d'un partage ou d'une requête.
+pub fn normalize_temp_op(v: &serde_json::Value) -> Option<TempOp> {
+    if !v.is_object() { return None; }
+    let str_of = |key: &str| v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let id = str_of("id").trim().to_string();
+    if !temp_valid_id(&id) { return None; }
+    let k = str_of("k");
+    let t = temp_int(v.get("t")).unwrap_or(0).max(0);
+    let mut op = TempOp { id, t, k: k.clone(), ..Default::default() };
+    match k.as_str() {
+        "name" => {
+            let val = temp_clean(&str_of("v"), 80);
+            if val.is_empty() { return None; }
+            op.v = Some(val);
+        }
+        "add" => {
+            let w = str_of("w").trim().to_string();
+            if !temp_valid_id(&w) { return None; }
+            let n = temp_clean(&str_of("n"), 120);
+            if n.is_empty() { return None; }
+            op.w = Some(w);
+            op.n = Some(n);
+            let p = temp_clean(&str_of("p"), 120);
+            if !p.is_empty() { op.p = Some(p); }
+            let y = temp_int(v.get("y")).unwrap_or(0).clamp(0, 9999);
+            if y > 0 { op.y = Some(y); }
+            op.c = Some(temp_color(&str_of("c")));
+            let r = temp_clean(&str_of("r"), 120);
+            if !r.is_empty() { op.r = Some(r); }
+            op.q = Some(temp_int(v.get("q")).unwrap_or(1).clamp(0, 9999));
+        }
+        "qty" => {
+            let w = str_of("w").trim().to_string();
+            if !temp_valid_id(&w) { return None; }
+            let d = temp_int(v.get("d"))?.clamp(-9999, 9999);
+            if d == 0 { return None; }
+            op.w = Some(w);
+            op.d = Some(d);
+        }
+        "del" => {
+            let w = str_of("w").trim().to_string();
+            if !temp_valid_id(&w) { return None; }
+            op.w = Some(w);
+        }
+        _ => return None,
+    }
+    Some(op)
+}
+/// Trie par (temps, id) puis déduplique par id (première occurrence conservée).
+pub fn temp_sort_unique(mut ops: Vec<TempOp>) -> Vec<TempOp> {
+    ops.retain(|o| !o.id.is_empty());
+    ops.sort_by(|a, b| a.t.cmp(&b.t).then_with(|| a.id.cmp(&b.id)));
+    let mut seen = std::collections::HashSet::new();
+    ops.retain(|o| seen.insert(o.id.clone()));
+    ops
+}
+/// Contenu d'une cave temporaire : nom effectif (dernière opération « name ») et vins avec leur stock.
+pub fn temp_derive(ops: &[TempOp]) -> (String, Vec<TempItem>) {
+    let sorted = temp_sort_unique(ops.to_vec());
+    let mut name = String::new();
+    let mut items: Vec<TempItem> = Vec::new();
+    for op in &sorted {
+        match op.k.as_str() {
+            "name" => { if let Some(v) = &op.v { if !v.is_empty() { name = v.clone(); } } }
+            "add" => {
+                let w = op.w.clone().unwrap_or_default();
+                let n = op.n.clone().unwrap_or_default();
+                if !temp_valid_id(&w) || n.is_empty() || items.iter().any(|it| it.w == w) { continue; }
+                items.push(TempItem {
+                    w, n,
+                    p: op.p.clone().unwrap_or_default(),
+                    y: op.y.unwrap_or(0).clamp(0, 9999) as i32,
+                    c: temp_color(op.c.as_deref().unwrap_or("")),
+                    r: op.r.clone().unwrap_or_default(),
+                    qty: op.q.unwrap_or(1).clamp(0, 9999) as i32,
+                    deleted: false,
+                });
+            }
+            "qty" => {
+                if let Some(w) = &op.w {
+                    if let Some(it) = items.iter_mut().find(|it| &it.w == w) {
+                        if !it.deleted { it.qty = (it.qty + op.d.unwrap_or(0).clamp(-9999, 9999) as i32).max(0); }
+                    }
+                }
+            }
+            "del" => {
+                if let Some(w) = &op.w {
+                    if let Some(it) = items.iter_mut().find(|it| &it.w == w) { it.deleted = true; }
+                }
+            }
+            _ => {}
+        }
+    }
+    if name.is_empty() { name = "Cave temporaire".into(); }
+    (name, items)
+}
+/// Vins encore en stock (non supprimés et quantité > 0).
+pub fn temp_visible(ops: &[TempOp]) -> Vec<TempItem> {
+    temp_derive(ops).1.into_iter().filter(|it| !it.deleted && it.qty > 0).collect()
+}
+/// Normalisation d'un nom de vin pour la fusion dans la cave principale :
+/// minuscules, accents français repliés, espaces multiples réduits.
+pub fn temp_fold(s: &str) -> String {
+    let mut out = String::new();
+    for ch in s.trim().to_lowercase().chars() {
+        match ch {
+            'à' | 'â' | 'ä' | 'á' | 'ã' | 'å' => out.push('a'),
+            'é' | 'è' | 'ê' | 'ë' => out.push('e'),
+            'î' | 'ï' | 'í' | 'ì' => out.push('i'),
+            'ô' | 'ö' | 'ó' | 'ò' | 'õ' => out.push('o'),
+            'ù' | 'û' | 'ü' | 'ú' => out.push('u'),
+            'ç' => out.push('c'),
+            'ÿ' | 'ý' => out.push('y'),
+            'ñ' => out.push('n'),
+            'œ' => out.push_str("oe"),
+            'æ' => out.push_str("ae"),
+            other => out.push(other),
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+/// Fin de cave « ajouter à la cave principale » : prend pour chaque vin sélectionné au plus
+/// le stock restant, fusionne avec un vin existant (nom normalisé + millésime + couleur) ou le crée,
+/// puis retire la cave temporaire. Retourne (bouteilles ajoutées, vins créés, vins fusionnés).
+pub fn temp_finish_add(d: &mut Data, cellar_id: u64, selection: &[(String, i64)]) -> Result<(i32, i32, i32), String> {
+    let Some(idx) = d.temp_cellars.iter().position(|c| same_id(c.id, cellar_id)) else {
+        return Err("Cave temporaire introuvable.".into());
+    };
+    let visible = temp_visible(&d.temp_cellars[idx].ops);
+    let mut takes: Vec<(TempItem, i32)> = Vec::new();
+    let mut total = 0i32;
+    for (w, qty) in selection {
+        let Some(it) = visible.iter().find(|it| &it.w == w) else { continue; };
+        let already: i32 = takes.iter().filter(|(t, _)| &t.w == w).map(|(_, q)| *q).sum();
+        let remaining = it.qty - already;
+        if remaining <= 0 { continue; }
+        let take = (*qty).clamp(0, remaining as i64) as i32;
+        if take <= 0 { continue; }
+        takes.push((it.clone(), take));
+        total += take;
+    }
+    if total <= 0 {
+        return Err("Sélectionnez au moins une bouteille à ajouter à votre cave principale.".into());
+    }
+    let year = current_year();
+    let mut created = 0i32;
+    let mut merged = 0i32;
+    for (it, take) in takes {
+        let key_name = temp_fold(&it.n);
+        let key_color = temp_color(&it.c);
+        if let Some(wine) = d.wines.iter_mut().find(|w| temp_fold(&w.name) == key_name && w.vintage == it.y && temp_color(&w.color) == key_color) {
+            wine.quantity += take;
+            merged += 1;
+            continue;
+        }
+        let light = matches!(key_color.as_str(), "Blanc" | "Rosé" | "Orange");
+        let base = if it.y > 0 { it.y } else { year };
+        d.wines.push(Wine {
+            id: next_id(),
+            name: it.n.clone(),
+            producer: it.p.clone(),
+            vintage: it.y,
+            region: it.r.clone(),
+            country: String::new(),
+            aoc: String::new(),
+            color: key_color,
+            grape: String::new(),
+            quantity: take,
+            price: 0.0,
+            apogee_start: base + if light { 1 } else { 2 },
+            drink_until: base + if light { 4 } else { 8 },
+            bottle_shape: String::new(),
+            location: String::new(),
+            notes: String::new(),
+            bought_where: String::new(),
+            bought_date: String::new(),
+            fiche: FicheTechnique::default(),
+        });
+        created += 1;
+    }
+    d.temp_cellars.remove(idx);
+    Ok((total, created, merged))
 }
 
 pub fn suggest_garde(color: &str, preset: &str) -> i32 {
@@ -372,5 +637,121 @@ pub fn suggest_garde(color: &str, preset: &str) -> i32 {
         "Garde (8-12 ans)" => 10,
         "Grand cru (15-25 ans)" => 20,
         _ => if color == "Blanc" || color == "Rosé" || color == "Orange" { 3 } else { 8 },
+    }
+}
+
+
+#[cfg(test)]
+mod temp_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn op(v: serde_json::Value) -> TempOp { normalize_temp_op(&v).expect("op valide") }
+
+    #[test]
+    fn temp_normalize_rejects_invalid() {
+        assert!(normalize_temp_op(&json!({"id": "a", "t": 1, "k": "inconnu"})).is_none());
+        assert!(normalize_temp_op(&json!({"id": "id avec espace", "t": 1, "k": "del", "w": "w1"})).is_none());
+        assert!(normalize_temp_op(&json!({"id": "a", "k": "name", "v": "   "})).is_none());
+        assert!(normalize_temp_op(&json!({"id": "a", "k": "add", "w": "w1", "n": ""})).is_none());
+        assert!(normalize_temp_op(&json!({"id": "a", "k": "qty", "w": "w1", "d": 0})).is_none());
+        assert!(normalize_temp_op(&json!({"id": "a", "k": "qty", "w": "w1"})).is_none());
+        assert!(normalize_temp_op(&json!("texte")).is_none());
+    }
+
+    #[test]
+    fn temp_normalize_defaults_and_limits() {
+        let n = op(json!({"id": " n1 ", "t": -5, "k": "name", "v": "  Vacances été 2027  "}));
+        assert_eq!((n.id.as_str(), n.t, n.v.as_deref()), ("n1", 0, Some("Vacances été 2027")));
+        let a = op(json!({"id": "a1", "t": 12.9, "k": "add", "w": "w1", "n": "Château Test", "c": "bleu", "q": 50000, "y": 0}));
+        assert_eq!((a.t, a.c.as_deref(), a.q, a.y, a.p.as_deref()), (12, Some("Rouge"), Some(9999), None, None));
+        let a2 = op(json!({"id": "a2", "k": "add", "w": "w2", "n": "Blanc", "c": "Blanc"}));
+        assert_eq!((a2.q, a2.y), (Some(1), None));
+        let q = op(json!({"id": "q1", "k": "qty", "w": "w1", "d": -3}));
+        assert_eq!((q.d, q.w.as_deref()), (Some(-3), Some("w1")));
+        assert_eq!(normalize_temp_op(&json!({"id": "q2", "k": "qty", "w": "w1", "d": -99999})).unwrap().d, Some(-9999));
+    }
+
+    #[test]
+    fn temp_derive_journal() {
+        let ops = vec![
+            op(json!({"id": "n1", "t": 1, "k": "name", "v": "Premier nom"})),
+            op(json!({"id": "n2", "t": 9, "k": "name", "v": "Vacances été 2027"})),
+            op(json!({"id": "a1", "t": 2, "k": "add", "w": "w1", "n": "Château A", "p": "Domaine", "y": 2019, "c": "Rouge", "r": "Bordeaux", "q": 3})),
+            op(json!({"id": "a2", "t": 3, "k": "add", "w": "w2", "n": "Blanc B", "c": "Blanc", "q": 1})),
+            // doublon d'opération (même id) : ignoré
+            op(json!({"id": "a1", "t": 20, "k": "add", "w": "w9", "n": "Fantôme"})),
+            // add d'un vin déjà connu : ignoré
+            op(json!({"id": "a3", "t": 4, "k": "add", "w": "w1", "n": "Autre nom", "q": 50})),
+            op(json!({"id": "q1", "t": 5, "k": "qty", "w": "w1", "d": -1})),
+            op(json!({"id": "q2", "t": 6, "k": "qty", "w": "w1", "d": -10})), // plancher à 0
+            op(json!({"id": "q3", "t": 7, "k": "qty", "w": "w1", "d": 4})),  // 0 + 4 = 4
+            op(json!({"id": "q4", "t": 8, "k": "qty", "w": "w2", "d": -1})), // w2 à 0 → invisible
+            op(json!({"id": "d1", "t": 10, "k": "del", "w": "w2"})),
+            op(json!({"id": "d2", "t": 11, "k": "del", "w": "inconnu"})),
+        ];
+        // ordre volontairement mélangé
+        let mut shuffled = ops.clone();
+        shuffled.reverse();
+        let (name, items) = temp_derive(&shuffled);
+        assert_eq!(name, "Vacances été 2027");
+        assert_eq!(items.len(), 2);
+        assert_eq!((items[0].w.as_str(), items[0].qty, items[0].y, items[0].deleted), ("w1", 4, 2019, false));
+        assert_eq!((items[1].w.as_str(), items[1].qty, items[1].deleted), ("w2", 0, true));
+        let vis = temp_visible(&shuffled);
+        assert_eq!(vis.len(), 1);
+        assert_eq!(vis[0].n, "Château A");
+        // nom par défaut
+        let (dname, _) = temp_derive(&[]);
+        assert_eq!(dname, "Cave temporaire");
+    }
+
+    #[test]
+    fn temp_fold_accents() {
+        assert_eq!(temp_fold("  Château  ÉTÉ  Rosé "), "chateau ete rose");
+        assert_eq!(temp_fold("Côtes-du-Rhône"), "cotes-du-rhone");
+        assert_eq!(temp_fold("Cœur d’Or"), "coeur d’or");
+    }
+
+    #[test]
+    fn temp_finish_add_partial_and_full() {
+        let mut d = Data::default();
+        d.wines.push(Wine { id: 7, name: "Château Été".into(), producer: String::new(), vintage: 2020, region: String::new(), country: String::new(), aoc: String::new(), color: "Rouge".into(), grape: String::new(), quantity: 2, price: 0.0, apogee_start: 2022, drink_until: 2028, bottle_shape: String::new(), location: String::new(), notes: String::new(), bought_where: String::new(), bought_date: String::new(), fiche: FicheTechnique::default() });
+        let cid = 42u64;
+        d.temp_cellars.push(TempCellar { id: cid, ops: vec![
+            op(json!({"id": "n1", "t": 1, "k": "name", "v": "Vacances"})),
+            op(json!({"id": "a1", "t": 2, "k": "add", "w": "w1", "n": "Château Ete", "y": 2020, "c": "Rouge", "q": 3})),
+            op(json!({"id": "a2", "t": 3, "k": "add", "w": "w2", "n": "Riesling", "p": "Domaine", "y": 2022, "c": "Blanc", "r": "Alsace", "q": 2})),
+            op(json!({"id": "a3", "t": 4, "k": "add", "w": "w3", "n": "Vin supprimé", "q": 5})),
+            op(json!({"id": "d3", "t": 5, "k": "del", "w": "w3"})),
+        ]});
+        // sélection partielle : 2 bouteilles du rouge existant (fusion), 1 seul riesling sur 2 (création),
+        // un vin supprimé et une quantité hors stock sont ignorés/plafonnés
+        let sel = vec![("w1".to_string(), 5), ("w2".to_string(), 1), ("w3".to_string(), 5), ("inconnu".to_string(), 1)];
+        let (added, created, merged) = temp_finish_add(&mut d, cid, &sel).unwrap();
+        assert_eq!((added, created, merged), (4, 1, 1));
+        assert!(d.temp_cellars.is_empty());
+        let w1 = d.wines.iter().find(|w| w.id == 7).unwrap();
+        assert_eq!(w1.quantity, 5); // 2 + 3 (tout le stock restant, plafonné)
+        let w2 = d.wines.iter().find(|w| w.name == "Riesling").unwrap();
+        assert_eq!((w2.quantity, w2.vintage, w2.color.as_str(), w2.producer.as_str(), w2.region.as_str()), (1, 2022, "Blanc", "Domaine", "Alsace"));
+        assert_eq!((w2.apogee_start, w2.drink_until, w2.price), (2023, 2026, 0.0));
+    }
+
+    #[test]
+    fn temp_finish_add_errors_and_delete() {
+        let mut d = Data::default();
+        let cid = 99u64;
+        d.temp_cellars.push(TempCellar { id: cid, ops: vec![op(json!({"id": "a1", "t": 1, "k": "add", "w": "w1", "n": "Vin", "q": 2}))] });
+        assert!(temp_finish_add(&mut d, cid, &[]).is_err());
+        assert!(temp_finish_add(&mut d, 1234, &[("w1".to_string(), 1)]).is_err());
+        assert_eq!(d.temp_cellars.len(), 1);
+        let (added, created, merged) = temp_finish_add(&mut d, cid, &[("w1".to_string(), 10)]).unwrap();
+        assert_eq!((added, created, merged), (2, 1, 0));
+        let w = &d.wines[0];
+        let y = current_year();
+        assert_eq!((w.quantity, w.apogee_start, w.drink_until), (2, y + 2, y + 8));
+        assert!(d.temp_cellars.is_empty());
+        assert!(temp_finish_add(&mut d, cid, &[("w1".to_string(), 1)]).is_err());
     }
 }

@@ -13,6 +13,8 @@ const GEO_DATA_JS: &str = include_str!("../web/geo-data.js");
 const GEO_MAPS_JS: &str = include_str!("../web/geo-maps.js");
 const GEO_JS: &str = include_str!("../web/geo.js");
 const FICHE_JS: &str = include_str!("../web/fiche.js");
+const TEMP_JS: &str = include_str!("../web/temp.js");
+const QR_JS: &str = include_str!("../web/qr.js");
 const FAVICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -39,6 +41,8 @@ pub fn serve() {
             (Method::Get, "/geo-maps.js") => js_resp(GEO_MAPS_JS),
             (Method::Get, "/geo.js") => js_resp(GEO_JS),
             (Method::Get, "/fiche.js") => js_resp(FICHE_JS),
+            (Method::Get, "/temp.js") => js_resp(TEMP_JS),
+            (Method::Get, "/qr.js") => js_resp(QR_JS),
             (Method::Get, "/favicon.png") => Response::from_data(FAVICON_PNG.to_vec()).with_header(header("image/png")),
             (Method::Get, "/api/wines") => json_resp(api_wines()),
             (Method::Get, "/api/tastings") => json_resp(api_tastings()),
@@ -61,6 +65,10 @@ pub fn serve() {
             (Method::Get, p) if p.starts_with("/photos/") => photo_resp(&p["/photos/".len()..]),
             (Method::Post, "/api/plan/update") => json_resp(api_update_plan(&body)),
             (Method::Post, "/api/update/install") => json_resp(api_update_install(&body)),
+            (Method::Post, "/api/temp/create") => json_resp(api_temp_create(&body)),
+            (Method::Post, "/api/temp/op") => json_resp(api_temp_op(&body)),
+            (Method::Post, "/api/temp/import") => json_resp(api_temp_import(&body)),
+            (Method::Post, "/api/temp/finish") => json_resp(api_temp_finish(&body)),
             _ => Response::from_string("Not found").with_status_code(404),
         };
         let _ = req.respond(resp);
@@ -89,6 +97,7 @@ fn api_state() -> String {
     serde_json::to_string(&serde_json::json!({
         "wines": d.wines, "tastings": d.tastings, "plan": d.plan.plan,
         "custom_aocs": d.custom_aocs,
+        "temp_cellars": d.temp_cellars,
         "year": current_year(), "today": today(),
     })).unwrap_or_else(|_| "{}".into())
 }
@@ -383,6 +392,107 @@ fn api_update_plan(body: &str) -> String {
         save(&d);
         ok("Plan sauvegardé ✓")
     } else { err("Plan invalide.") }
+}
+
+// ===================== Cave temporaire : cave éphémère partageable (lien / QR) =====================
+// Journal d'opérations fusionnable : `op` ajoute une opération, `import` fait l'union par id d'opération,
+// `finish` supprime la cave ou reverse tout ou partie du stock restant dans la cave principale.
+
+fn api_temp_create(body: &str) -> String {
+    let v = parse_body(body);
+    let mut d = load();
+    let name = short_text(&v["name"], 80);
+    if name.is_empty() { return err("Le nom de la cave temporaire est obligatoire."); }
+    if d.temp_cellars.len() >= TEMP_MAX_CELLARS { return err(TEMP_LIMIT_MSG); }
+    let id = next_id();
+    let cellar = TempCellar {
+        id,
+        ops: vec![TempOp { id: next_id().to_string(), t: now_ms(), k: "name".into(), v: Some(name), ..Default::default() }],
+    };
+    d.temp_cellars.push(cellar.clone());
+    save(&d);
+    serde_json::json!({"ok": true, "cellar": cellar}).to_string()
+}
+
+fn api_temp_op(body: &str) -> String {
+    let v = parse_body(body);
+    let id = v["id"].as_u64().unwrap_or(0);
+    let mut d = load();
+    let Some(idx) = d.temp_cellars.iter().position(|c| same_id(c.id, id)) else { return err("Cave temporaire introuvable."); };
+    let Some(op) = normalize_temp_op(&v["op"]) else { return err("Opération invalide."); };
+    // Un identifiant d'opération déjà connu est ignoré (idempotence des réimports)
+    if !d.temp_cellars[idx].ops.iter().any(|o| o.id == op.id) {
+        if d.temp_cellars[idx].ops.len() >= TEMP_MAX_OPS { return err("Limite de 2000 opérations atteinte pour cette cave temporaire."); }
+        d.temp_cellars[idx].ops.push(op);
+        d.temp_cellars[idx].ops = temp_sort_unique(std::mem::take(&mut d.temp_cellars[idx].ops));
+        save(&d);
+    }
+    let cellar = d.temp_cellars[idx].clone();
+    serde_json::json!({"ok": true, "cellar": cellar}).to_string()
+}
+
+fn api_temp_import(body: &str) -> String {
+    let v = parse_body(body);
+    let c = &v["cellar"];
+    let id = c["id"].as_u64().unwrap_or(0);
+    if id == 0 || id > 9_007_199_254_740_991 { return err("Lien ou code de partage invalide."); }
+    let Some(arr) = c["ops"].as_array() else { return err("Ce partage ne contient aucune donnée."); };
+    let mut ops: Vec<TempOp> = Vec::new();
+    for raw in arr { if let Some(op) = normalize_temp_op(raw) { ops.push(op); } }
+    let ops = temp_sort_unique(ops);
+    if ops.is_empty() { return err("Ce partage ne contient aucune donnée."); }
+    if ops.len() > TEMP_MAX_OPS { return err("Ce partage est trop volumineux (2000 opérations maximum)."); }
+    let mut d = load();
+    if let Some(idx) = d.temp_cellars.iter().position(|c| same_id(c.id, id)) {
+        let existing: std::collections::HashSet<String> = d.temp_cellars[idx].ops.iter().map(|o| o.id.clone()).collect();
+        let room = TEMP_MAX_OPS.saturating_sub(d.temp_cellars[idx].ops.len());
+        let mut fresh: Vec<TempOp> = ops.into_iter().filter(|o| !existing.contains(&o.id)).collect();
+        fresh.truncate(room);
+        let added = fresh.len();
+        if added > 0 {
+            d.temp_cellars[idx].ops.extend(fresh);
+            d.temp_cellars[idx].ops = temp_sort_unique(std::mem::take(&mut d.temp_cellars[idx].ops));
+            save(&d);
+        }
+        let cellar = d.temp_cellars[idx].clone();
+        return serde_json::json!({"ok": true, "cellar": cellar, "added": added, "merged": true}).to_string();
+    }
+    if d.temp_cellars.len() >= TEMP_MAX_CELLARS { return err(TEMP_LIMIT_MSG); }
+    let added = ops.len();
+    let cellar = TempCellar { id, ops };
+    d.temp_cellars.push(cellar.clone());
+    save(&d);
+    serde_json::json!({"ok": true, "cellar": cellar, "added": added, "merged": false}).to_string()
+}
+
+fn api_temp_finish(body: &str) -> String {
+    let v = parse_body(body);
+    let id = v["id"].as_u64().unwrap_or(0);
+    let action = v["action"].as_str().unwrap_or("");
+    let mut d = load();
+    let Some(idx) = d.temp_cellars.iter().position(|c| same_id(c.id, id)) else { return err("Cave temporaire introuvable."); };
+    if action == "delete" {
+        d.temp_cellars.remove(idx);
+        save(&d);
+        return serde_json::json!({"ok": true, "deleted": true}).to_string();
+    }
+    if action != "add" { return err("Action inconnue."); }
+    let mut selection: Vec<(String, i64)> = Vec::new();
+    if let Some(items) = v["items"].as_array() {
+        for it in items {
+            let w = it["w"].as_str().unwrap_or("").to_string();
+            let Some(q) = temp_int(Some(&it["qty"])) else { continue; };
+            if w.is_empty() || q <= 0 { continue; }
+            selection.push((w, q));
+        }
+    }
+    match temp_finish_add(&mut d, id, &selection) {
+        Ok((added, created, merged)) => {
+            save(&d);
+            serde_json::json!({"ok": true, "added": added, "wines_created": created, "wines_merged": merged}).to_string()
+        }
+        Err(e) => err(&e),
+    }
 }
 
 fn ok(msg: &str) -> String { serde_json::json!({"ok": true, "message": msg}).to_string() }

@@ -3,7 +3,7 @@
 Application de cave à vin refaite en **interface web HTML/CSS/JS** (beaucoup plus fluide et facile à faire évoluer, responsive mobile), avec un **backend Rust minimal** qui sert la page et persiste les données en JSON.
 
 ## Lancer sur PC
-1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.10.8)
+1. Téléchargez **WineManager.zip** (ou l'exe seul) depuis la [release](https://github.com/TSENayrode/wine-manager/releases/tag/v0.11.0)
 2. Dézippez et double-cliquez sur `WineManager.exe`
 3. Le navigateur s'ouvre automatiquement sur http://127.0.0.1:7878/
 
@@ -100,9 +100,34 @@ Wine Manager existe aussi en **application Android installable (APK)**, construi
 - **🌍 Origine, régions et appellations** : champs **Pays / Région / AOC** avec listes d'aide, détection automatique, **carte d'origine** en SVG fondée sur les vraies zones administratives (Simplemaps / Natural Earth) recentrée sur la région du vin, exploration libre par zone puis par pastille, **section « Carte du monde »** accessible sans passer par un vin (menu latéral sur ordinateur, bouton « Carte » de la barre basse sur mobile) pour explorer tous les pays, régions et AOC, et appellations personnalisées (voir ci-dessous)
 - **📱 Mobile** : navigation basse, vignettes de stock cliquables → feuille d'options du vin, filtres repliables, carte d'origine plein écran (voir ci-dessous)
 - **🌐 Import depuis le web** : depuis « Ajouter un vin », recherche par nom ou adresse d'une page produit → **aperçu éditable** → ajout à la cave ou ouverture dans le formulaire (voir ci-dessous)
+- **🧳 Cave temporaire** : une cave à part avec son propre stock (ex. « Vacances été 2027 »), à gérer à plusieurs grâce à un partage par lien ou QR code (aucun serveur, aucune inscription) ; à la fin, tout ou partie du stock restant rejoint votre cave principale, ou la cave est simplement supprimée (voir ci-dessous)
 - **📋 Fiche technique** : depuis chaque carte de vin, 22 lignes (alcool, contenance, classification, sol, vinification, vieillissement, accords, histoire, prix…), **PDF** et **impression** (voir ci-dessous)
 
 Au premier lancement, 5 vins d'exemple et un plan de démonstration (deux étagères sur deux murs) sont créés, et la **visite guidée** se lance automatiquement pour présenter l'application (elle ne se repropose plus ensuite, mais reste accessible via le menu ou Paramètres).
+
+## Nouveautés v0.11.0 — Cave temporaire : stock à part, partage par lien ou QR code, gestion à plusieurs
+
+### 🧳 Une cave éphémère, indépendante de votre cave principale
+- **Nouvel onglet 🧳 Cave temporaire** (menu latéral sur ordinateur, accessible aussi par `#temp`) : créez autant de caves temporaires que nécessaire (20 au maximum) et donnez-leur un nom libre, par exemple « Vacances été 2027 », « Anniversaire de Léa » ou « Séjour au ski ».
+- **Stock séparé** : ajoutez-y des vins (nom, producteur, millésime, couleur, région, quantité), ajustez les quantités avec + / − ou retirez un vin. Rien ne touche votre cave principale avant la fin.
+- **Renommage** : chaque cave temporaire se renomme à tout moment.
+
+### 🔗 Partage sans serveur ni inscription
+- **Bouton « 🔗 Partager (lien + QR) »** : chaque cave temporaire produit un **lien** et un **QR code** autonomes (les données sont encodées dans le lien, compressées quand le navigateur le permet). Le QR code est généré hors ligne, sans service extérieur.
+- **Gérer à plusieurs** : chaque personne ouvre le lien (ou colle le code / scanne le QR) et importe la cave dans son propre Wine Manager. Chacun ajoute des vins, modifie les quantités ou retire ce qu’il a pris.
+- **Fusion sans perte** : en réimportant le lien d’un autre participant (ou le sien), Wine Manager fusionne les modifications de chacun sans rien écraser — chaque modification porte un identifiant propre et n’est comptée qu’une fois. Il n’y a pas de synchronisation en temps réel : on réimporte le lien pour rassembler les modifications.
+- **Lien public** : quand l’application est servie sur votre propre adresse (hébergement, GitHub Pages…), le lien pointe vers cette adresse ; ouverte en local, elle produit un lien vers la version publique <https://tsenayrode.github.io/wine-manager/> pour qu’il s’ouvre sur n’importe quel appareil.
+
+### 🏁 Fin de la cave temporaire
+- **Tout ou partie du stock restant vers la cave principale** : la fenêtre « Terminer la cave » liste les vins encore en stock ; cochez ceux à garder et choisissez la quantité (ou « Tout sélectionner »). Les vins sont ajoutés à votre cave principale : un vin déjà présent (même nom aux accents près, même millésime, même couleur) voit sa quantité augmenter, sinon il est créé avec une estimation de garde par défaut. Le stock non repris est abandonné.
+- **Ou simplement supprimer** : la cave temporaire est retirée, sans rien changer à votre cave principale.
+
+### 📱 Disponibilité
+- Même fonctionnalité dans l’application Windows, la version mobile statique (PWA, hors ligne) et l’APK Android.
+- Les caves temporaires sont enregistrées avec vos données habituelles (stockage local du navigateur ou de l’application) et partagent les mêmes limites : 2 000 modifications par cave temporaire.
+
+### ✅ Vérifications
+- 30 tests statiques OK (dont shim mobile, partage/dérivation, QR code, limites et fin de cave), cargo test OK, test de l’exécutable Windows OK.
 
 ## Nouveautés v0.10.8 — Section « Carte du monde » accessible sans vin
 

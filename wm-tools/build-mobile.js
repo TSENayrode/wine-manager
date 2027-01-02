@@ -16,12 +16,12 @@ const ASSETS_DIR = path.join(ROOT, "assets");
 const CARGO_TOML = path.join(ROOT, "Cargo.toml");
 const VERSION_MARKER = "__WM_VERSION__";
 
-const WEB_FILES = ["index.html", "style.css", "app.js", "geo.js", "geo-data.js", "geo-maps.js", "fiche.js", "favicon.png"];
+const WEB_FILES = ["index.html", "style.css", "app.js", "geo.js", "geo-data.js", "geo-maps.js", "fiche.js", "qr.js", "temp.js", "favicon.png"];
 const REQUIRED_MOBILE_FILES = [
   "wm-web.js", "wm-static.js", "sw.js", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"
 ];
-const APP_SCRIPTS = ["geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "app.js"];
+const APP_SCRIPTS = ["geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "qr.js", "temp.js", "app.js"];
 const THEME_COLOR = "#5c1226";
 
 function fail(msg) { throw new Error(msg); }
@@ -121,7 +121,7 @@ function buildIndexHtml(version) {
   let html = fs.readFileSync(path.join(WEB_DIR, "index.html"), "utf8");
 
   // 1) Références absolues /xxx -> relatives xxx (indispensable sous /wine-manager/ et en file://).
-  const assetFiles = ["style.css", "favicon.png", "geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "app.js"];
+  const assetFiles = ["style.css", "favicon.png", "geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "qr.js", "temp.js", "app.js"];
   for (const name of assetFiles) {
     const abs = '"/' + name + '"';
     const rel = '"' + name + '"';
@@ -151,7 +151,7 @@ function buildIndexHtml(version) {
   html = html.replace("</head>", headTags.join("\n") + "\n</head>");
 
   // 4) Recherche web Capacitor (wm-web.js) puis shim statique, chargés avant le premier script de l’application (geo-data.js).
-  const firstScriptRe = /^([ \t]*)<script src="(?:geo-data|geo-maps|geo|fiche|app)\.js"><\/script>/m;
+  const firstScriptRe = /^([ \t]*)<script src="(?:geo-data|geo-maps|geo|fiche|qr|temp|app)\.js"><\/script>/m;
   const firstScript = html.match(firstScriptRe);
   if (!firstScript) fail("Impossible de localiser le premier script de l’application dans web/index.html.");
   const indent = firstScript[1];
@@ -165,7 +165,7 @@ function buildIndexHtml(version) {
   const idxApp = html.indexOf('<script src="app.js"></script>');
   if (idxWeb === -1 || idxShim === -1 || idxApp === -1) fail("Balise script wm-web.js, wm-static.js ou app.js introuvable dans index.html généré.");
   if (!(idxWeb < idxShim && idxShim < idxApp)) fail("Ordre des scripts incorrect : wm-web.js puis wm-static.js doivent précéder app.js.");
-  const firstAppRe = /<script src="(?:geo-data|geo-maps|geo|fiche|app)\.js"><\/script>/;
+  const firstAppRe = /<script src="(?:geo-data|geo-maps|geo|fiche|qr|temp|app)\.js"><\/script>/;
   const firstApp = html.match(firstAppRe);
   if (!firstApp || idxShim > html.indexOf(firstApp[0])) fail("wm-static.js doit être placé avant le premier script de l’application.");
   for (const name of ["manifest.webmanifest", "apple-touch-icon.png", '"theme-color"', '"apple-mobile-web-app-capable"', '"apple-mobile-web-app-title"']) {
@@ -176,7 +176,7 @@ function buildIndexHtml(version) {
   // 6) Contournement du cache des anciens service workers : chaque asset local porte la version en paramètre
   //    (?v=0.10.6). Au premier lancement après l’installation d’une nouvelle APK, l’ancien service worker
   //    (cache-first sur les assets) ne retrouve plus ses anciennes URL en cache et sert les fichiers frais.
-  const versioned = ["style.css", "favicon.png", "geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "app.js", "wm-web.js", "wm-static.js"];
+  const versioned = ["style.css", "favicon.png", "geo-data.js", "geo-maps.js", "geo.js", "fiche.js", "qr.js", "temp.js", "app.js", "wm-web.js", "wm-static.js"];
   for (const name of versioned) {
     html = replaceAll(html, 'href="' + name + '"', 'href="' + name + '?v=' + version + '"');
     html = replaceAll(html, 'src="' + name + '"', 'src="' + name + '?v=' + version + '"');
